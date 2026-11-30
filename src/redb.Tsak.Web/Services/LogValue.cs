@@ -8,18 +8,18 @@ namespace redb.Tsak.Web.Services;
 public static class LogValue
 {
     /// <summary>The value with its line breaks escaped; an absent value is an empty text.</summary>
-    public static string Of(string? value)
-    {
-        if (string.IsNullOrEmpty(value) || value.IndexOfAny(LineBreaks) < 0)
-            return value ?? string.Empty;
-
-        return value
-            .Replace("\r", "\\r", StringComparison.Ordinal)
-            .Replace("\n", "\\n", StringComparison.Ordinal)
-            .Replace("\u0085", "\\u0085", StringComparison.Ordinal)
-            .Replace("\u2028", "\\u2028", StringComparison.Ordinal)
-            .Replace("\u2029", "\\u2029", StringComparison.Ordinal);
-    }
-
-    private static readonly char[] LineBreaks = ['\r', '\n', '\u0085', '\u2028', '\u2029'];
+    /// <remarks>
+    /// Every value goes through the replacements, with no early return for a value without line breaks: a code scanner
+    /// (CodeQL's log forging query) takes <see cref="string.Replace(string, string)"/> of a line break as the sanitizer
+    /// and cannot see that a guard made the replacement unneeded, so a shortcut path reads as an unsanitized log entry.
+    /// A replacement that finds nothing returns the same string without copying it.
+    /// </remarks>
+    public static string Of(string? value) =>
+        value?
+            .Replace("\r", "\\r")
+            .Replace("\n", "\\n")
+            .Replace("\u0085", "\\u0085")
+            .Replace("\u2028", "\\u2028")
+            .Replace("\u2029", "\\u2029")
+        ?? string.Empty;
 }

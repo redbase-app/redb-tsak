@@ -32,6 +32,20 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Pending changes live in `changelog/unreleased/` until the release; `pwsh scripts/changelog.ps1 -Preview` shows them.
 
+## [4.7.8] — 2026-11-30
+
+### Changed
+
+- **Tsak 4.7.8 and its images run on redb 4.7.8, with its fixes for a save from an older Props class and for filters
+  on a field of a dictionary entry.** Apart from the fix below, Tsak's code is unchanged. A database needs no conversion
+  step. Packages: `redb.Tsak.Core`, `redb.Tsak.Worker`.
+
+### Fixed
+
+- **The web console escapes line breaks in every logged node id the same way.** Values that contain no line
+  break used to skip the escaping, and code scanners that check log forging flagged those log lines; every value now
+  goes through it. The logged text does not change.
+
 ## [4.7.7] — 2026-11-28
 
 ### Changed
