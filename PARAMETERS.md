@@ -202,6 +202,22 @@ work.
 | `Tsak:Alerts:Webhook:Url` | — | |
 | `Tsak:Watchdog:Alerts` | — | |
 
+## `RedbRoute` — the route engine of every module context
+
+The worker binds redb.Route's `RouteEngineOptions` from this section for each module context it creates; the REST API's
+own context keeps the defaults. Every key of the redb.Route README, "Engine options", works here. An invalid value (a zero
+`Delay`, say) fails the creation of the context with the option's name in the error.
+
+| Key | Default | Notes |
+|---|---|---|
+| `RedbRoute:ConsumerStartRetry:Enabled` | `true` | Start a consumer that failed with its context again in the background. |
+| `RedbRoute:ConsumerStartRetry:Delay` / `MaxDelay` / `Multiplier` | `00:00:02` / `00:01:00` / `2` | The back-off. |
+| `RedbRoute:ConsumerStartRetry:MaxAttempts` | `0` | `0` retries until the context stops. |
+| `RedbRoute:ConsumerStartRetry:UnhealthyOnRestarting` | `true` | An `Errored` route waiting for a retry makes the `routes` check Unhealthy (readiness `503`); `false`: Degraded. |
+| `RedbRoute:ConsumerStartRetry:UnhealthyOnExhausted` | `true` | The same for an `Errored` route no retry waits for. |
+| `RedbRoute:ThreadPoolProfiles:{name}:*`, `RedbRoute:DefaultThreadPoolProfile:*` | 20 / 1000 / CallerRuns | Pools of Wire Tap and asynchronous OnCompletion. |
+| `RedbRoute:Attachments:MaxReplayableBytes` | see redb.Route | Also the limit of the checkpoint DLQ. |
+
 ## `Tsak:Contexts` — per-context settings
 
 Layers 1, 2 and 5 of the model in [CONFIG_GUIDE.md](CONFIG_GUIDE.md):

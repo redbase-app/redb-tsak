@@ -356,6 +356,17 @@ public sealed class TsakApiClient : ITsakApiClient
     }
 
     /// <inheritdoc />
+    public async Task<LogsResponse> GetLogsBeforeAsync(long beforeId, int? limit = null, string? level = null, CancellationToken ct = default)
+    {
+        var query = BuildQuery(
+            ("beforeId", beforeId.ToString()),
+            ("limit", limit?.ToString()),
+            ("level", level));
+        var response = await _http.GetAsync($"api/logs{query}", ct);
+        return await ReadAsync<LogsResponse>(response, ct);
+    }
+
+    /// <inheritdoc />
     public async Task<AuditQueryResult> GetAuditAsync(
         string? actor = null,
         string? action = null,

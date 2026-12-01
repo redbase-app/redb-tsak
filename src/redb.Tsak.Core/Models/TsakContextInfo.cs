@@ -22,7 +22,7 @@ public class TsakContextInfo
 }
 
 /// <summary>
-/// EAV-compatible route snapshot for heartbeat propagation.
+/// Route snapshot in a shape the redb props store keeps, for heartbeat propagation.
 /// </summary>
 public class TsakRouteSnapshot
 {
@@ -33,7 +33,7 @@ public class TsakRouteSnapshot
 }
 
 /// <summary>
-/// EAV-compatible endpoint snapshot for heartbeat propagation.
+/// Endpoint snapshot in a shape the redb props store keeps, for heartbeat propagation.
 /// </summary>
 public class TsakEndpointSnapshot
 {

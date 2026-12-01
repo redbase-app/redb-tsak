@@ -438,7 +438,7 @@ additionally ships stopped (`AutoStart(false)`), so it answers only after somebo
 | Body | `{"status":"ok"}` or `503` + reason | full `HealthCheckResult` with per-check statuses |
 | Cost | minimal | runs every contributor |
 
-`HealthCheckService` aggregates the built-in `contexts` / `metrics` / `watchdog` / `control-plane` /
+`HealthCheckService` aggregates the built-in `contexts` / `routes` / `metrics` / `watchdog` / `control-plane` /
 `redb` / `hotreload` checks with two extension points, and **never throws**: an exception inside a probe becomes
 `Unhealthy`, not a `500`. Worst status wins: `Unhealthy` > `Degraded` > `Healthy`.
 
@@ -460,6 +460,14 @@ nodes of an older redb, for example. The service keeps working, and redb logs th
 until it is resolved by hand (redb UPGRADING.md, "Duplicate root structures"); the check makes it visible to
 monitoring. It reads the list the last start or scheme synchronization left (`IRedbService.SchemaProblems`), so a
 health poll queries no database. A worker without redb storage has no `redb` check.
+
+`routes` is `Unhealthy` while a started context has an `Errored` route: its consumer failed to start and waits for
+redb.Route's start retry (`RedbRoute:ConsumerStartRetry`), or the retries ran out, so the route takes no messages.
+The detail names up to ten routes, `"2 route(s) Errored: orders/orders-in, billing/invoices-in."`, and counts the rest.
+Apache Camel reports such a route DOWN since 4.7, and its two switches are here too:
+`RedbRoute:ConsumerStartRetry:UnhealthyOnRestarting` (a route waiting for a retry) and `UnhealthyOnExhausted` (a route
+no retry waits for) set to `false` make that phase `Degraded`, which readiness passes unless
+`Tsak:Health:DegradedNotReady=true`. `/api/health/live` does not read the check.
 
 `hotreload` is `Degraded` while more module contexts stay in memory after their modules were replaced or removed
 than `Tsak:HotReload:MaxOrphanedContexts` allows (default `KeepVersions + 3`); the detail ends with "restart the node

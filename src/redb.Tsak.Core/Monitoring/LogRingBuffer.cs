@@ -86,6 +86,30 @@ public sealed class LogRingBuffer
         }
     }
 
+    /// <summary>
+    /// Get entries older than <paramref name="beforeId"/>, newest first: the page that precedes one already shown
+    /// ("load older"). Supports level filter. Empty once the buffer holds nothing older.
+    /// </summary>
+    public IReadOnlyList<LogEntry> GetBefore(long beforeId, int limit = 200, string? levelFilter = null)
+    {
+        lock (_lock)
+        {
+            var result = new List<LogEntry>(Math.Min(limit, _count));
+            for (int i = 0; i < _count && result.Count < limit; i++)
+            {
+                var idx = (_head - 1 - i + Capacity) % Capacity;
+                var entry = _buffer[idx];
+                if (entry is null) continue;
+                if (entry.Id >= beforeId) continue;
+                if (levelFilter is not null &&
+                    !string.Equals(entry.Level, levelFilter, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                result.Add(entry);
+            }
+            return result;
+        }
+    }
+
     public int Count
     {
         get { lock (_lock) return _count; }

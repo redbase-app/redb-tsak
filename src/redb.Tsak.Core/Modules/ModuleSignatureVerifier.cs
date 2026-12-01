@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using redb.Route.Serialization;
 
 namespace redb.Tsak.Core.Modules;
 
@@ -81,7 +82,7 @@ public sealed class ModuleSignatureVerifier
         try
         {
             var text = System.Text.Encoding.ASCII.GetString(signatureFileBytes).Trim();
-            var decoded = Convert.FromBase64String(text);
+            var decoded = Base64Text.Decode(text);
             if (Verify(packageBytes, decoded)) return true;
         }
         catch (FormatException) { /* not base64 — try raw */ }

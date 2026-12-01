@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -12,8 +12,8 @@
       CS1574 unresolved cref) stay visible on purpose - those are real defects in existing comments.
     -->
     <NoWarn>$(NoWarn);1591</NoWarn>
-    <Version>4.7.8</Version>
-    <PackageVersion>4.7.8</PackageVersion>
+    <Version>4.8.0</Version>
+    <PackageVersion>4.8.0</PackageVersion>
     <Authors>RedBase</Authors>
     <Company>RedBase</Company>
     <Product>redb.Tsak</Product>

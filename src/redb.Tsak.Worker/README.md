@@ -227,7 +227,7 @@ Program.cs
         ├── TsakContextManager           Context lifecycle
         ├── TsakCoordinator              Module ↔ context orchestration
         ├── SystemContextBuilder         Built-in _system context (API, health)
-        ├── ConfigureHotReload()         DLL scanning & rolling updates
+        ├── ConfigureHotReload()         DLL scanning & hot swap
         ├── ConfigureMonitoring()        Metrics, watchdog, Prometheus
         ├── ConfigureQuartz()            Cron scheduler
         ├── AddTsakCluster()             Pro: cluster services (no-op if disabled)
@@ -253,7 +253,7 @@ Modules are .NET assemblies placed in `Tsak:Modules:AssemblyPaths` directories. 
 4. Assigns modules to contexts per `Tsak:Contexts` config
 5. Starts contexts with `AutoStart = true`
 
-If hot-reload is enabled, the worker re-scans directories periodically and performs rolling updates of changed modules.
+If hot-reload is enabled, the worker re-scans directories periodically and hot-swaps changed modules.
 
 ### Standalone vs Cluster
 
@@ -263,7 +263,7 @@ If hot-reload is enabled, the worker re-scans directories periodically and perfo
 | Node discovery | N/A — single node | Via redb node registry |
 | Module assignment | All modules run locally | Distributed by leader node |
 | Leader election | N/A | Automatic (distributed lock) |
-| Rolling updates | Local only | Coordinated across nodes |
+| Module hot swap | Local | Each node on its own scan; no cross-node sequencing |
 | Database required | Only if `Storage:Type = "Redb"` | Always |
 
 ---

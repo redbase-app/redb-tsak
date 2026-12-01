@@ -6,7 +6,7 @@
 > **LLMs / coding agents:** canonical training contract for the whole redb ecosystem → <https://redbase.app/llms.txt>
 
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
-[![.NET](https://img.shields.io/badge/.NET-8%20%7C%209%20%7C%2010-purple)](https://dotnet.microsoft.com)
+[![.NET](https://img.shields.io/badge/.NET-10%20%7C%2011-purple)](https://dotnet.microsoft.com)
 [![Website](https://img.shields.io/badge/docs-redbase.app-orange)](https://redbase.app)
 [![Status](https://img.shields.io/badge/status-production-green)](#)
 [![REST API](https://img.shields.io/badge/REST_API-JSON-blue)](#rest-api)
@@ -67,11 +67,11 @@ Tsak is the missing piece between "a Worker Service" and "an enterprise ESB":
 | Deploy a new pipeline | Redeploy whole process | `cp module.tpkg modules/` (hot-reload) | Vendor wizard, hours |
 | Stop one pipeline without affecting others | Custom code | `tsak context stop orders` | Vendor UI |
 | Distribute pipelines across nodes | Custom coordinator | Built-in leader election + auto-rebalance | Vendor cluster |
-| REST API for ops/CI | Build it yourself | 69 endpoints, typed client | Yes, vendor-locked |
+| REST API for ops/CI | Build it yourself | 75 endpoints in 17 controllers, typed client | Yes, vendor-locked |
 | CLI for CI/CD | Build it yourself | `tsak` CLI, profiles, JSON output | Maybe |
 | Web dashboard | Build it yourself | Blazor Server dashboard | Yes, vendor-locked |
 | Cost | Engineering time | Apache 2.0, free | $$$$ + lock-in |
-| Routing engine | DIY or MassTransit | **redb.Route** — 22 transports, 24 EIP processors, fluent DSL | Vendor's DSL |
+| Routing engine | DIY or MassTransit | **redb.Route** — 30 transports, 30+ EIP patterns, fluent C# DSL and XML routes | Vendor's DSL |
 
 ---
 
@@ -503,9 +503,9 @@ A single `.tpkg` may declare **multiple entry points** — for example a `Core` 
 
 ```json
 {
-  "Name": "tsum",
+  "Name": "shop",
   "Version": "1.0.0",
-  "EntryPoints": [ "tsum.Core.dll", "tsum.Api.dll" ],
+  "EntryPoints": [ "shop.Core.dll", "shop.Api.dll" ],
   "Dependencies": []
 }
 ```
@@ -642,7 +642,7 @@ The final `<Touch>` updates `LastWriteTimeUtc` on the copy, which guarantees `Ho
 
 #### Option B — Standalone PowerShell script
 
-Best when you want to package multiple projects together as one `.tpkg` (e.g. a `Core` + `Api` pair sharing private dependencies), or when you want fine-grained control over which DLLs to include. Pattern from a real production module that bundles two entry-point projects plus three companions into one `tsum.tpkg`:
+Best when you want to package multiple projects together as one `.tpkg` (e.g. a `Core` + `Api` pair sharing private dependencies), or when you want fine-grained control over which DLLs to include. A module that bundles two entry-point projects plus three companions into one `shop.tpkg`:
 
 ```powershell
 param(
@@ -651,26 +651,26 @@ param(
 $ErrorActionPreference = "Stop"
 
 $tfm     = "net10.0"
-$pkgName = "tsum"
+$pkgName = "shop"
 $staging = Join-Path $env:TEMP "${pkgName}_tpkg_staging"
 $tpkg    = Join-Path $PSScriptRoot "output\$pkgName.tpkg"
 $modules = "..\redb.Tsak\src\redb.Tsak.Worker\modules"
 
 # 1. Build every project that contributes to the package
-dotnet build .\tsum.Core\tsum.Core.csproj -c $Configuration --nologo
-dotnet build .\tsum.Api\tsum.Api.csproj   -c $Configuration --nologo
+dotnet build .\shop.Core\shop.Core.csproj -c $Configuration --nologo
+dotnet build .\shop.Api\shop.Api.csproj   -c $Configuration --nologo
 
 # 2. Stage manifest, entry points, companion DLLs, configs
 if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
 New-Item -ItemType Directory -Path $staging | Out-Null
 
-Copy-Item .\tsum.Core\manifest.json $staging
-Copy-Item ".\tsum.Core\bin\$Configuration\$tfm\tsum.Core.dll" $staging   # entry point
-Copy-Item ".\tsum.Api\bin\$Configuration\$tfm\tsum.Api.dll"   $staging   # entry point
-Copy-Item ".\tsum.Core\bin\$Configuration\$tfm\tsum.Models.dll" $staging # companion
-Copy-Item ".\tsum.Core\bin\$Configuration\$tfm\tsum.Domain.dll" $staging # companion
-Copy-Item ".\tsum.Core\tsum.Core.config.json" $staging -ErrorAction SilentlyContinue
-Copy-Item ".\tsum.Api\tsum.Api.config.json"   $staging -ErrorAction SilentlyContinue
+Copy-Item .\shop.Core\manifest.json $staging
+Copy-Item ".\shop.Core\bin\$Configuration\$tfm\shop.Core.dll" $staging   # entry point
+Copy-Item ".\shop.Api\bin\$Configuration\$tfm\shop.Api.dll"   $staging   # entry point
+Copy-Item ".\shop.Core\bin\$Configuration\$tfm\shop.Models.dll" $staging # companion
+Copy-Item ".\shop.Core\bin\$Configuration\$tfm\shop.Domain.dll" $staging # companion
+Copy-Item ".\shop.Core\shop.Core.config.json" $staging -ErrorAction SilentlyContinue
+Copy-Item ".\shop.Api\shop.Api.config.json"   $staging -ErrorAction SilentlyContinue
 
 # 3. Zip and deploy
 if (Test-Path $tpkg) { Remove-Item $tpkg -Force }
@@ -686,9 +686,9 @@ The corresponding `manifest.json` declares both entry points so Tsak loads each 
 
 ```json
 {
-  "Name": "tsum",
+  "Name": "shop",
   "Version": "1.0.0",
-  "EntryPoints": [ "tsum.Core.dll", "tsum.Api.dll" ],
+  "EntryPoints": [ "shop.Core.dll", "shop.Api.dll" ],
   "Dependencies": []
 }
 ```
@@ -883,8 +883,9 @@ auth model, and the extension points.
 
 | Group | Endpoints | Purpose |
 |---|---:|---|
-| `/api/health` | 3 | Kubernetes probes: startup / live / ready (auth-exempt) |
-| `/api/system` | 5 | Health / metrics / metrics-history / info / config |
+| `/api/health` | 5 | Kubernetes probes startup / live / ready, deploy advice for the node and the cluster (auth-exempt) |
+| `/api/system` | 6 | Health / metrics / metrics-history / info / config / assemblies |
+| `/api/storage` | 3 | redb storage instances / stats / analyze |
 | `/api/contexts` | 8 | List / get / start / stop / restart / reset-route-states / endpoints / remove |
 | `/api/contexts/{ctx}/routes` | 8 | List / get / start / stop / force-stop / inflight / context-wide inflight / metrics |
 | `/api/modules` | 6 | List / get / remove / upload / validate / rollback (signed; upload off by default) |
@@ -992,7 +993,7 @@ tsak context list --output quiet   # nothing but the exit code
 
 | Group | Commands |
 |---|---|
-| **system** | `system health`, `system metrics`, `system info`, `system config` |
+| **system** | `system health`, `system metrics`, `system info`, `system config`, `system deploy-advice` |
 | **profile** | `profile list`, `profile add`, `profile remove`, `profile use` |
 | **auth** | `auth list`, `auth create`, `auth revoke` |
 | **context** | `context list`, `context get`, `context start`, `context stop`, `context restart`, `context remove` |
@@ -1053,7 +1054,7 @@ Enable with `Tsak:Cluster:Enabled = true` and a Postgres/MSSQL connection string
 - **Leader election** — distributed lock in redb with TTL and epoch fencing. A new leader is elected automatically when the current one dies or loses its lock.
 - **Node registry** — each worker registers itself with periodic heartbeats. Dead nodes are evicted after `DeadNodeTimeoutSeconds`.
 - **Automatic context assignment** — the leader distributes contexts across live nodes (currently `round-robin`; weighted strategies on the roadmap). Contexts are reassigned automatically when nodes join or leave.
-- **Rolling hot-reload** — module updates roll across nodes in sequence, never updating multiple nodes concurrently.
+- **Hot-reload per node** — each node swaps a changed module on its own scan; Tsak does not sequence an update across nodes. To roll one out node by node, ask `GET /api/health/deploy/cluster` and cordon / uncordon each node in turn ([Deploy advice in a pipeline](DEPLOYMENT.md#deploy-advice-in-a-pipeline)).
 - **Cluster-wide diagnostics** — `tsak cluster overview` aggregates state from every node.
 
 ### Topology in redb
@@ -1197,7 +1198,7 @@ Tsak's startup and shutdown sequences are **deterministic** — `LifecycleHookOr
 1. **`QuartzSchemaInitializer`** — applies Quartz DDL (Postgres / MSSQL) idempotently via raw ADO.NET. No redb dependency at this stage to avoid bootstrap deadlocks.
 2. **`MetricsCollectionService`** — periodic process / GC sampling into the circular buffer.
 3. **`TsakHostedService`** — main coordinator: shared assembly loader → module discovery → context start → cluster register.
-5. **`RouteWatchdogService`** — hung-exchange detector (Pro).
+5. **`RouteWatchdogService`** — hung-exchange detector.
 
 ### Shutdown sequence (`TsakHostedService.StopAsync`)
 
@@ -1322,6 +1323,8 @@ Distinct probes for the three K8s lifecycle phases. All three are **auth-exempt*
 
 The `redb` check is **Degraded** while a redb database of the worker (the host's own or a named instance of a context) has schema problems that need a person, such as a root field of a scheme written twice by nodes of an older redb. The worker keeps serving and redb logs the problem as an error at every start; the check puts it where monitoring looks, with the problem and a link to redb's UPGRADING.md in `details`, the dashboard's node page and `tsak system health`. It reads what the last start found and queries no database on a poll. Readiness stays `200` on Degraded unless `Tsak:Health:DegradedNotReady=true`. Full breakdown of both health endpoints and the contributor SPI: [API_GUIDE.md](API_GUIDE.md#6-health-two-endpoints-two-audiences).
 
+The `routes` check is **Unhealthy** while a started context has an `Errored` route: its consumer failed to start (a broker not up yet) and waits for redb.Route's start retry, or the retries ran out. Its `details` name up to ten routes as `context/routeId`, so readiness answers `503` with them. As in Apache Camel since 4.7, `RedbRoute:ConsumerStartRetry:UnhealthyOnRestarting` and `UnhealthyOnExhausted` set to `false` report those phases Degraded instead, for a deployment where one broker that is down must not take the node out of the load balancer. Liveness does not read the check, and the watchdog leaves `Errored` routes to the start retry.
+
 ### Logs
 
 - `LogRingBuffer` — Serilog in-memory sink, default 2000 entries, queryable via REST and Web UI.
@@ -1431,7 +1434,7 @@ For HA and horizontal scaling. Same `appsettings` on every node, only `NodeId` a
 }
 ```
 
-Start three workers. They'll discover each other through the shared redb store, elect a leader, distribute your modules, and roll updates without downtime.
+Start three workers. They'll discover each other through the shared redb store, elect a leader and distribute your modules. Each node hot-swaps a changed package on its own; to update without downtime, deploy node by node as [Deploy advice in a pipeline](DEPLOYMENT.md#deploy-advice-in-a-pipeline) describes.
 
 ---
 
@@ -1591,7 +1594,7 @@ Every release runs these suites (they live in the development repository, not in
 
 | Suite | What's covered |
 |---|---|
-| `redb.Tsak.Tests` | Module loading, context lifecycle, config merge, security, controllers, monitoring and health, scheduler, cluster (leader election, heartbeat, rebalance, epoch fencing), hot-reload (ALC isolation, rolling update, rollback, removal debounce), in-memory and redb stores, host startup, full API integration |
+| `redb.Tsak.Tests` | Module loading, context lifecycle, config merge, security, controllers, monitoring and health, scheduler, cluster (leader election, heartbeat, rebalance, epoch fencing), hot-reload (ALC isolation, rollback, removal debounce), in-memory and redb stores, host startup, full API integration |
 | `redb.Tsak.CLI.Tests` | CLI commands: output format (table/JSON/quiet), parse errors, error handling, auth failure, profile resolution, module signing keys |
 | `redb.Tsak.Web.Tests` | Dashboard sign-in and throttling, page authorization, node views, cluster client selection |
 | `redb.Tsak.Tests.Integration` | The worker against a real redb database (PostgreSQL) |

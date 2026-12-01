@@ -2,6 +2,7 @@
 @* Operator tier: matches the worker API (ExchangesController — listing exposes payload details, replay re-executes business code; review 2026-09-02 В13). *@
 @attribute [Authorize(Policy = "Operator")]
 @inject INodeClientProvider NodeProvider
+@inject NavigationManager Nav
 @inject ToastService Toast
 @using redb.Tsak.Client
 @using redb.Tsak.Contracts
@@ -146,11 +147,27 @@ else
     private string? _error;
     private string? _busy;
 
-    protected override Task OnInitializedAsync() => LoadAsync(resetPage: true);
+    // The filters travel in the address (?context=..&route=..&status=..), written when a search runs, so a reload, a
+    // shared link and the node switcher keep them.
+    [SupplyParameterFromQuery(Name = "context")] public string? ContextQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "route")] public string? RouteQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] public string? StatusQuery { get; set; }
+
+    protected override Task OnInitializedAsync()
+    {
+        _context = ContextQuery ?? "";
+        _route = RouteQuery ?? "";
+        _status = StatusQuery ?? "";
+        return LoadAsync(resetPage: true);
+    }
 
     private async Task LoadAsync(bool resetPage)
     {
-        if (resetPage) _page = 0;
+        if (resetPage)
+        {
+            _page = 0;
+            QueryState.Set(Nav, new Dictionary<string, string?> { ["context"] = _context, ["route"] = _route, ["status"] = _status });
+        }
         _loading = true;
         StateHasChanged();
         try

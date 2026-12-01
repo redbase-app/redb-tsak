@@ -73,6 +73,9 @@ public sealed class ModulePackage : IDisposable
     /// Companion DLLs are loaded before entry points so dependencies resolve correctly.
     /// Returns null if the file is not a valid .tpkg.
     /// </summary>
+    /// <param name="tpkgPath">The .tpkg file.</param>
+    /// <param name="probePaths">Further folders the package's assemblies are resolved from.</param>
+    /// <param name="logger">Where loading is reported; null logs nothing.</param>
     /// <param name="forceReload">
     /// When true, companion assemblies are force-replaced in the tracker
     /// (hot-reload scenario: shared dependency DLL was updated).

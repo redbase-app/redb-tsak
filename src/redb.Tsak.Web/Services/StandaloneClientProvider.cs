@@ -10,7 +10,7 @@ namespace redb.Tsak.Web.Services;
 /// <summary>
 /// Standalone implementation of <see cref="INodeClientProvider"/>.
 /// Reads node URLs from config (<c>Tsak:Web:Nodes[]</c> or <c>Tsak:Web:StandaloneUrl</c> fallback).
-/// No EAV, no database — pure config-driven.
+/// No redb, no database — pure config-driven.
 /// </summary>
 public sealed class StandaloneClientProvider : INodeClientProvider
 {

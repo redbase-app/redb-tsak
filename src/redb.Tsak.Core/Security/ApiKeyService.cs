@@ -9,7 +9,7 @@ namespace redb.Tsak.Core.Security;
 /// Validates API keys against <see cref="IApiKeyStore"/>.
 /// - Keys are hashed with HMAC-SHA256 before lookup.
 /// - Validated results are cached for <see cref="CacheTtl"/> to avoid repeated store calls.
-/// - Comparison uses constant-time equality via <see cref="CryptographicOperations.FixedTimeEquals"/>.
+/// - Comparison uses constant-time equality via <see cref="CryptographicOperations.FixedTimeEquals(ReadOnlySpan{byte}, ReadOnlySpan{byte})"/>.
 /// </summary>
 public sealed class ApiKeyService
 {

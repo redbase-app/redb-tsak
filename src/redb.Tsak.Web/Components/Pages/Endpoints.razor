@@ -228,7 +228,14 @@ else
 
     private bool _loading = true;
     private ContextDetail[]? _contexts;
-    private string _typeFilter = "All";
+    // The type filter travels in the address (?type=Http), so a reload, a shared link and the node switcher keep it.
+    [SupplyParameterFromQuery(Name = "type")] public string? TypeQuery { get; set; }
+    private string _typeValue = "All";
+    private string _typeFilter
+    {
+        get => _typeValue;
+        set { _typeValue = string.IsNullOrEmpty(value) ? "All" : value; QueryState.Set(Nav, "type", _typeValue, "All"); }
+    }
     private readonly HashSet<string> _collapsed = new();
 
     // Modal
@@ -265,6 +272,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        _typeValue = string.IsNullOrEmpty(TypeQuery) ? "All" : TypeQuery;
         // _cts BEFORE the initial load — a component disposed mid-load must not start an
         // unstoppable orphan poll loop afterwards (review 2026-09-02, С19).
         _cts = new CancellationTokenSource();

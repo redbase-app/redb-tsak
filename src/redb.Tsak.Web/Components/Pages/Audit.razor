@@ -2,6 +2,7 @@
 @* Admin tier: matches the worker API (AuditController is Admin-only — the trail enumerates who did what; review 2026-09-02 В13). *@
 @attribute [Authorize(Policy = "Admin")]
 @inject INodeClientProvider NodeProvider
+@inject NavigationManager Nav
 @inject ToastService Toast
 @using redb.Tsak.Client
 @using redb.Tsak.Contracts
@@ -165,11 +166,27 @@ else
         !string.IsNullOrEmpty(_actor) || !string.IsNullOrEmpty(_action) ||
         !string.IsNullOrEmpty(_target) || _since is not null || _until is not null;
 
-    protected override Task OnInitializedAsync() => LoadAsync(resetPage: true);
+    // The text filters travel in the address (?actor=..&action=..&target=..), written when a search runs, so a reload,
+    // a shared link and the node switcher keep them.
+    [SupplyParameterFromQuery(Name = "actor")] public string? ActorQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "action")] public string? ActionQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "target")] public string? TargetQuery { get; set; }
+
+    protected override Task OnInitializedAsync()
+    {
+        _actor = ActorQuery ?? "";
+        _action = ActionQuery ?? "";
+        _target = TargetQuery ?? "";
+        return LoadAsync(resetPage: true);
+    }
 
     private async Task LoadAsync(bool resetPage)
     {
-        if (resetPage) _page = 0;
+        if (resetPage)
+        {
+            _page = 0;
+            QueryState.Set(Nav, new Dictionary<string, string?> { ["actor"] = _actor, ["action"] = _action, ["target"] = _target });
+        }
         _loading = true;
         _error = null;
         StateHasChanged();

@@ -1,0 +1,197 @@
+@* The node chip of the top bar: the node of the page, and a list of every node with its state, to open the same
+   page on another node. The sub-page, the entity and the query of the address stay (NodePath.WithNode). Keys: n
+   opens it, [ and ] go to the previous and next node of the group; in the list the arrows move, Enter opens, Esc
+   closes. Not shown with a single node. *@
+@inject INodeClientProvider NodeProvider
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@if (NodeSwitch.IsShown(_entries))
+{
+    <div class="node-switch">
+        <button type="button" class="node-switch-chip" aria-haspopup="listbox" aria-expanded="@(_open ? "true" : "false")"
+                title="Switch node (n; [ and ] for the previous and next node of the group)" @onclick="Toggle">
+            @if (Current is { } cur)
+            {
+                <span class="node-switch-dot @(cur.IsAlive ? "is-up" : "is-down")"></span>
+                <span class="node-switch-chip-id">@cur.NodeId</span>
+            }
+            else
+            {
+                <TsakIcon Name="server" Size="14" />
+                <span class="node-switch-chip-id">Nodes</span>
+            }
+            <TsakIcon Name="chevron-down" Size="14" />
+        </button>
+
+        @if (_open)
+        {
+            <div class="node-switch-backdrop" @onclick="Close"></div>
+            <div class="node-switch-menu" role="listbox" aria-label="Nodes">
+                <input class="input node-switch-filter" placeholder="Filter by node or host" aria-label="Filter nodes"
+                       @ref="_filterInput" @bind="_filter" @bind:event="oninput" @bind:after="OnFilterChanged"
+                       @onkeydown="OnMenuKey" />
+                @{ var shown = Shown; var index = 0; string? group = null; }
+                @if (shown.Count == 0)
+                {
+                    <div class="node-switch-empty">No node matches</div>
+                }
+                @foreach (var e in shown)
+                {
+                    var i = index++;
+                    if (!string.Equals(group, e.GroupName, StringComparison.OrdinalIgnoreCase) && _groups > 1)
+                    {
+                        group = e.GroupName;
+                        <div class="node-switch-group">@e.GroupName</div>
+                    }
+                    <button type="button" role="option" aria-selected="@(e.NodeId == _currentId ? "true" : "false")"
+                            class="node-switch-item @(i == _highlight ? "is-highlighted" : "") @(e.NodeId == _currentId ? "is-current" : "") @(e.IsAlive ? "" : "is-down")"
+                            @onclick="() => Go(e.NodeId)" @onmouseenter="() => _highlight = i">
+                        <span class="node-switch-dot @(e.IsAlive ? "is-up" : "is-down")"></span>
+                        <span class="node-switch-item-id">@e.NodeId</span>
+                        <span class="node-switch-item-host">@e.Hostname</span>
+                        <span class="node-switch-item-meta">
+                            @if (e.IsLeader) { <span class="badge badge-info" title="Leader of @e.GroupName">leader</span> }
+                            @if (e.Cordoned) { <span class="badge badge-warning">cordoned</span> }
+                            @if (!e.IsAlive) { <span class="node-switch-down">down, @NodeSwitch.Ago(e.LastHeartbeat, DateTimeOffset.UtcNow)</span> }
+                            else if (!string.IsNullOrEmpty(e.Version)) { <span class="node-switch-version">@e.Version</span> }
+                        </span>
+                    </button>
+                }
+                <div class="node-switch-hint">↑ ↓ move · Enter open · Esc close · [ ] previous / next</div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<NodeSwitchEntry> _entries = [];
+    private int _groups;
+    private string? _currentId;
+    private bool _open;
+    private bool _focusPending;
+    private string _filter = string.Empty;
+    private int _highlight;
+    private ElementReference _filterInput;
+    private DotNetObjectReference<NodeSwitcher>? _self;
+
+    private NodeSwitchEntry? Current => _entries.FirstOrDefault(e => e.NodeId == _currentId);
+    private IReadOnlyList<NodeSwitchEntry> Shown => NodeSwitch.Filter(_entries, _filter);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Nav.LocationChanged += OnLocationChanged;
+        _currentId = NodePath.NodeIdOf(Nav.ToBaseRelativePath(Nav.Uri));
+        SetEntries(NodeProvider.Topology ?? await NodeProvider.LoadTopologyAsync());
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("tsakNodeSwitch.attach", _self);
+        }
+        if (_focusPending)
+        {
+            _focusPending = false;
+            await _filterInput.FocusAsync();
+        }
+    }
+
+    private void SetEntries(ClusterTopology? topology)
+    {
+        _entries = NodeSwitch.Entries(topology);
+        _groups = _entries.Select(e => e.GroupName).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+    }
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        _currentId = NodePath.NodeIdOf(Nav.ToBaseRelativePath(e.Location));
+        _open = false;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private async Task Toggle()
+    {
+        if (_open) { Close(); return; }
+        await Open();
+    }
+
+    private async Task Open()
+    {
+        // The state shown is the state at the moment of choosing, not the one of the page load.
+        SetEntries(await NodeProvider.LoadTopologyAsync(forceRefresh: true));
+        _filter = string.Empty;
+        _highlight = Math.Max(0, Shown.ToList().FindIndex(e => e.NodeId == _currentId));
+        _open = true;
+        _focusPending = true;
+    }
+
+    private void Close()
+    {
+        _open = false;
+        _filter = string.Empty;
+    }
+
+    private void OnFilterChanged() => _highlight = 0;
+
+    private void OnMenuKey(KeyboardEventArgs e)
+    {
+        var shown = Shown;
+        switch (e.Key)
+        {
+            case "ArrowDown":
+                if (shown.Count > 0) _highlight = (_highlight + 1) % shown.Count;
+                break;
+            case "ArrowUp":
+                if (shown.Count > 0) _highlight = (_highlight - 1 + shown.Count) % shown.Count;
+                break;
+            case "Enter":
+                if (_highlight >= 0 && _highlight < shown.Count) Go(shown[_highlight].NodeId);
+                break;
+            case "Escape":
+                Close();
+                break;
+        }
+    }
+
+    private void Go(string nodeId)
+    {
+        _open = false;
+        _filter = string.Empty;
+        if (nodeId == _currentId) return;
+        Nav.NavigateTo(NodePath.WithNode(Nav.ToBaseRelativePath(Nav.Uri), nodeId));
+    }
+
+    /// <summary>A shortcut pressed outside an input (nodeswitch.js): <c>n</c>, <c>[</c> or <c>]</c>.</summary>
+    [JSInvokable]
+    public async Task OnShortcut(string key)
+    {
+        if (!NodeSwitch.IsShown(_entries)) return;
+        switch (key)
+        {
+            case "n":
+                if (!_open) await Open();
+                break;
+            case "[":
+            case "]":
+                if (NodeSwitch.Neighbour(_entries, _currentId, key == "]" ? 1 : -1) is { } next)
+                    Go(next);
+                break;
+        }
+        StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Nav.LocationChanged -= OnLocationChanged;
+        if (_self is not null)
+        {
+            try { await JS.InvokeVoidAsync("tsakNodeSwitch.detach"); }
+            catch (JSDisconnectedException) { }
+            _self.Dispose();
+        }
+    }
+}

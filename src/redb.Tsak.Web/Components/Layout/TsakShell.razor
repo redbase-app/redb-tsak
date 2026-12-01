@@ -1,6 +1,7 @@
 @inherits LayoutComponentBase
 @inject ToastService Toast
 @inject NavigationManager Nav
+@inject INodeClientProvider NodeProvider
 @implements IDisposable
 
 @* Anonymous access is blocked by the [Authorize] attribute every page inherits from
@@ -16,6 +17,13 @@
                instance, and the page kept showing the previous node's data until its next poll, or for good on
                the pages that load once. *@
             <div class="shell-page" @key="_nodeKey">
+                @if (_nodeNotice is { } notice)
+                {
+                    <div class="node-down-notice" role="status">
+                        <TsakIcon Name="alert-triangle" Size="16" />
+                        <span>@notice</span>
+                    </div>
+                }
                 <TsakErrorBoundary>
                     @Body
                 </TsakErrorBoundary>
@@ -28,6 +36,7 @@
 @code {
     private TsakToast? _toast;
     private string _nodeKey = string.Empty;
+    private string? _nodeNotice;
 
     protected override void OnInitialized()
     {
@@ -36,8 +45,23 @@
 
     // The router hands the layout a new Body on every navigation, so the key is taken in the same render pass
     // that builds the new page.
-    protected override void OnParametersSet() =>
+    protected override void OnParametersSet()
+    {
         _nodeKey = NodePath.NodeIdOf(Nav.ToBaseRelativePath(Nav.Uri)) ?? string.Empty;
+        _nodeNotice = NoticeFor(_nodeKey);
+    }
+
+    // A page of a node that is down, or that the cluster does not know, says so above its content: its calls
+    // fail or time out, and the switcher lets one land there on purpose. From the topology last loaded; no call.
+    private string? NoticeFor(string nodeId)
+    {
+        if (nodeId.Length == 0 || NodeProvider.Topology is not { } topology) return null;
+        var node = topology.Nodes.FirstOrDefault(n => n.NodeId == nodeId);
+        if (node is null) return $"Node {nodeId} is not in the cluster topology.";
+        return node.IsAlive
+            ? null
+            : $"Node {nodeId} is down (last heartbeat {NodeSwitch.Ago(node.LastHeartbeat, DateTimeOffset.UtcNow)}); the data below may be missing.";
+    }
 
     private void OnToast(string message, string level, int durationMs)
     {

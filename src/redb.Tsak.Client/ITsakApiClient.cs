@@ -142,6 +142,12 @@ public interface ITsakApiClient : IDisposable
     /// <summary>Get buffered log entries. Supports incremental fetch via afterId.</summary>
     Task<LogsResponse> GetLogsAsync(long? afterId = null, int? limit = null, string? level = null, CancellationToken ct = default);
 
+    /// <summary>
+    /// Get the buffered log entries older than <paramref name="beforeId"/>, newest first: the page before the oldest
+    /// one shown ("load older"). Empty once the node's buffer holds nothing older.
+    /// </summary>
+    Task<LogsResponse> GetLogsBeforeAsync(long beforeId, int? limit = null, string? level = null, CancellationToken ct = default);
+
     /// <summary>List available log files on the worker node.</summary>
     Task<LogFilesResponse> GetLogFilesAsync(CancellationToken ct = default);
 

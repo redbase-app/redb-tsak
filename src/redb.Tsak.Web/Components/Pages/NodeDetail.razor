@@ -590,6 +590,9 @@ else
     private TsakChart? _gcChart;
     private bool _monChartsCreated;
     private int _monMinutes = 60;
+    private static readonly int[] MonRanges = [15, 60, 180, 720];
+    // The monitoring time range travels in the address (?range=180), so a reload, a shared link and the node switcher keep it.
+    [SupplyParameterFromQuery(Name = "range")] public string? RangeQuery { get; set; }
 
     // Polling
     private PeriodicTimer? _timer;
@@ -605,6 +608,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         SyncTab();
+        _monMinutes = QueryState.OneOf(RangeQuery, MonRanges, 60);
         // _cts BEFORE the (possibly slow) initial load: a component disposed mid-load used to
         // start an unstoppable orphan poll loop afterwards (review 2026-09-02, С19).
         _cts = new CancellationTokenSource();
@@ -749,6 +753,7 @@ else
     {
         if (_monMinutes == minutes) return;
         _monMinutes = minutes;
+        QueryState.Set(Nav, "range", minutes.ToString(System.Globalization.CultureInfo.InvariantCulture), "60");
         _monChartsCreated = false;
         var client = NodeProvider.GetClient(NodeId);
         if (client is null) return;

@@ -38,7 +38,8 @@ internal static class RedbConfigBinder
 {
     /// <summary>
     /// Keys that share the section with real settings but are not configuration properties:
-    /// they select the provider or the tier. Listed so they are not reported as unknown.
+    /// they select the provider or the tier. Listed so they are not reported as unknown. "License" is read by
+    /// nothing since 4.8.0 (Pro needs no key); a configuration that still carries it is ignored silently.
     /// </summary>
     private static readonly HashSet<string> Infrastructure = new(StringComparer.OrdinalIgnoreCase)
     {

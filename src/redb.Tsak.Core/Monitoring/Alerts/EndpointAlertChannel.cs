@@ -18,6 +18,7 @@ public sealed class EndpointAlertChannel : IAlertChannel, IDisposable
     private readonly EndpointChannelOptions _options;
     private readonly ProducerTemplate? _producer;
 
+    /// <param name="options">Where the alerts are sent and which ones.</param>
     /// <param name="context">
     /// The _system route context, or <c>null</c> when alerts run outside a route context (then the
     /// channel is simply never enabled).

@@ -209,9 +209,13 @@ else if (_detail is not null)
 }
 else
 {
+    @* Reached as well by switching node on a route page: the route may run on one node only. *@
     <div class="empty-state">
         <TsakIcon Name="alert-triangle" Size="48" />
-        <p>Route not found</p>
+        <p>Route <code>@RouteKey</code> of context <code>@ContextName</code> is not on node <code>@NodeId</code>.</p>
+        <a class="btn btn-secondary btn-sm" href="@($"node/{Uri.EscapeDataString(NodeId)}/routes")">
+            <TsakIcon Name="route" Size="14" /> Routes of @NodeId
+        </a>
     </div>
 }
 

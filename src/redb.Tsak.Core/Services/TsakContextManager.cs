@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Quartz;
 using redb.Route.Abstractions;
+using redb.Route.Configuration;
 using redb.Route.Core;
 using redb.Tsak.Contracts;
 using redb.Tsak.Core.Contracts;
@@ -13,7 +14,6 @@ using redb.Tsak.Core.Modules;
 using redb.Route.Extensions;
 
 using redb.Tsak.Core.Controllers;
-using redb.Tsak.Core.Contracts;
 using redb.Route.RedbCore.Extensions;
 
 namespace redb.Tsak.Core.Services;
@@ -86,11 +86,22 @@ public class TsakContextManager : ITsakContextManager
         finally { _lifecycleLock.Release(); }
     }
 
+    /// <summary>
+    /// The route engine options of a module context: the host's <c>RedbRoute</c> section (consumer start retry, thread
+    /// pool profiles, attachments, processing timeout, ...), bound afresh for each context so a context never shares
+    /// a mutable options object with another. The REST API's <c>_system</c> context keeps the defaults: a processing
+    /// timeout or stream caching set for the modules is not the API's. An invalid value fails the context's creation.
+    /// </summary>
+    private RouteEngineOptions? EngineOptions(string contextName) =>
+        contextName == SystemContextBuilder.SystemContextName
+            ? null
+            : _configuration.GetSection(RouteEngineOptions.SectionName).Get<RouteEngineOptions>();
+
     /// <summary>Builds and publishes a context. Caller MUST hold <see cref="_lifecycleLock"/>.</summary>
     private IRouteContext CreateContextCore(string contextName, IServiceProvider serviceProvider, IDictionary<string, object?> configuration)
     {
         var loggerFactory = serviceProvider.GetService<ILoggerFactory>();
-        var context = new RouteContext(serviceProvider, contextName, loggerFactory);
+        var context = new RouteContext(serviceProvider, contextName, loggerFactory, EngineOptions(contextName));
 
         // A module cannot reach the host's DI, so its save interceptors go through the context and live as long as it.
         var saveInterceptorRegistry = serviceProvider.GetService<redb.Core.Interception.IRedbSaveInterceptorRegistry>();
@@ -467,7 +478,7 @@ public class TsakContextManager : ITsakContextManager
     /// <b>EnsureCreated gating:</b> only the instance whose name matches
     /// <c>RedbInstanceName</c> (top-level, or <c>Identity:RedbInstanceName</c> as a
     /// module fallback) is allowed to honor <c>EnsureCreated=true</c> and run
-    /// <see cref="IRedbService.InitializeAsync"/> at registration. All other
+    /// <c>IRedbService.InitializeAsync</c> at registration. All other
     /// registered instances are still created (so callers can resolve them via
     /// <c>"redb-factory:{name}"</c>) but their <c>EnsureCreated</c> is forced to
     /// <c>false</c> — they do NOT open a connection at startup. This prevents
@@ -483,7 +494,6 @@ public class TsakContextManager : ITsakContextManager
             return;
 
         var activeRedbName = ResolveActiveRedbName(configuration);
-        var fallbackLicense = redb.Tsak.Core.Extensions.LicenseConfigReader.Read(_configuration, "Tsak:Redb:License");
         var containers = new List<ServiceProvider>();
         var described = new List<RedbInstanceInfo>();
 
@@ -516,7 +526,7 @@ public class TsakContextManager : ITsakContextManager
             try
             {
                 var (service, container) = RedbInstanceFactory.Create(
-                    name, effectiveConfig, fallbackLicense, _logger, saveInterceptorRegistry);
+                    name, effectiveConfig, _logger, saveInterceptorRegistry);
 
                 // Register the scope factory so that named services can be resolved
                 // per-exchange (thread-safe). The singleton is kept as a fallback for

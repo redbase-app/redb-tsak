@@ -9,7 +9,6 @@ using redb.Tsak.Core.Services.Storage;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace redb.Tsak.Core.Services;
 

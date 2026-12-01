@@ -10,7 +10,7 @@ Typed HTTP client for the [redb.Tsak](../../README.md) runtime REST API. Wraps e
 dotnet add package redb.Tsak.Client
 ```
 
-The package targets `net8.0` / `net9.0` / `net10.0` and has a single dependency: `redb.Tsak.Contracts` (the shared DTO assembly).
+The package targets `net10.0` / `net11.0` and has a single dependency: `redb.Tsak.Contracts` (the shared DTO assembly).
 4.7 is the last release that targets .NET 8 and .NET 9 (Microsoft's support for both ends on 10 November 2026); from 4.8
 the package targets .NET 10 and later.
 

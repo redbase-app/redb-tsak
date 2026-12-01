@@ -17,10 +17,9 @@ Published to `ghcr.io/redbase-app/` (public, cosign-signed):
 | `redb-tsak-web:<version>` | Blazor dashboard (monitoring, routes, logs). Talks to a worker. | `8085` |
 | `redb-tsak-stack:<version>` | Worker **+** dashboard in one container (supervisord). | `9090`, `8085` |
 
-Tags: `:<version>` (= `:<version>-net10`), `:latest`; `<version>` is the release you deploy, as listed on the [releases page](https://github.com/redbase-app/redb-tsak/releases). The worker, web and stack images run on .NET 10; a worker image
-can also be built for another target framework, and then carries that suffix (`:<version>-net9`). The standalone
-archives additionally bundle the shared route connectors for net8 / net9 / net10, so user modules (`.tpkg`)
-can target any of the three.
+Tags: `:<version>` (= `:<version>-net10`), `:latest`; `<version>` is the release you deploy, as listed on the [releases page](https://github.com/redbase-app/redb-tsak/releases). The worker, web and stack images and the standalone
+archives run on .NET 10, and the shared route connectors they carry are the net10.0 builds, so user modules (`.tpkg`)
+target net10.0. The redb packages themselves also ship net11.0 builds for applications of your own on .NET 11.
 Pro features (cluster, advanced storage) are on in the image; Pro is free of charge and needs no key (§9).
 
 ```bash
@@ -67,6 +66,16 @@ docker run --rm -p 127.0.0.1:9090:9090 -p 127.0.0.1:8085:8085 \
 
 With authentication on, the dashboard needs a key of its own: see "The first API key" in §4 — the CLI cannot
 issue it, because `tsak auth create` is a client of the API that key unlocks.
+
+### Container health
+
+The `redb-tsak-worker` and `redb-tsak-stack` images report a container unhealthy when the worker's liveness endpoint
+`GET /api/health/live` stops answering `200`: the process hangs, the watchdog reports hung exchanges, or the
+management API is gone. A route that failed to start, or a module that is down, leaves the container healthy (that is
+readiness, `/api/health/ready`). The check calls `127.0.0.1` on `Tsak__Api__Port` (9090 by default) after a start
+period of 60 s (worker) or 90 s (stack); with `Tsak:Api:Enabled=false`, or `Tsak:Api:Host` bound to one non-loopback
+address, override `HEALTHCHECK` or switch it off. Docker itself only marks the container; a restart on unhealthy comes
+from Swarm, an orchestrator or an autoheal sidecar. The `redb-tsak-web` image still checks that its process runs.
 
 ---
 

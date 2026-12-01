@@ -3,6 +3,88 @@
 What to check and change when moving to a new version. Each section lists the changes that need action;
 [CHANGELOG.md](CHANGELOG.md) has the full list of what changed.
 
+## 4.8.0
+
+### An `Errored` route makes the node not ready
+
+A route whose consumer failed to start with its context (a broker, database or server not up yet, a listener port
+taken) is `Errored`; redb.Route starts its consumer again in the background (`RedbRoute:ConsumerStartRetry`). Tsak's
+health used to look only at whether each context had started, so `/api/health/ready` answered `200` while such a route
+took no messages. Health now has a `routes` check: it is Unhealthy while a started context has an `Errored` route,
+both while the route waits for a retry and after the retries ran out, as Apache Camel reports such a route DOWN since
+4.7. Its details name up to ten routes as `context/routeId`, so the `503` of readiness and `tsak system health` say
+which. `/api/health/live` does not read it: a broker that is down does not restart the node.
+
+Action, for a deployment where one broker that is down must not take every node out of the load balancer (the old
+readiness): set the Camel switches to `false` in the worker's configuration. The route is then Degraded, which
+readiness passes unless `Tsak:Health:DegradedNotReady=true`:
+
+```json
+"RedbRoute": {
+  "ConsumerStartRetry": { "UnhealthyOnRestarting": false, "UnhealthyOnExhausted": false }
+}
+```
+
+`UnhealthyOnRestarting` covers a route waiting for its next retry, `UnhealthyOnExhausted` one no retry waits for any
+more (`MaxAttempts` ran out, `Enabled` is `false`, or a route policy refused the start). The watchdog does not restart
+`Errored` routes: the context's own start retry owns them.
+
+### .NET 10 and .NET 11 only
+
+The redb.Tsak libraries (`redb.Tsak.Core`, `redb.Tsak.Contracts`, `redb.Tsak.Client` and the Pro parts) target `net10.0`
+and `net11.0`. The `net8.0` and `net9.0` builds are gone: .NET 8 and .NET 9 reached end of support on 10 November
+2026. The worker and the dashboard, their images and archives stay .NET 10 applications.
+
+Action: a host or a module (`.tpkg`) built for .NET 8 or .NET 9 either stays on 4.7.x or moves its target framework to
+`net10.0` before taking this version. Nothing changes in the API.
+
+### `ITsakApiClient` has `GetLogsBeforeAsync`
+
+`ITsakApiClient` gains `GetLogsBeforeAsync(long beforeId, int? limit, string? level, CancellationToken ct)`, the client
+side of `GET /api/logs?beforeId=`: the buffered log entries older than an id, newest first. `TsakApiClient` implements
+it. The interface has no default for it, as for its other members.
+
+Action: only a class of your own that implements `ITsakApiClient` (a test double, a wrapper) needs a change. Add the
+member: a wrapper forwards it to the client it wraps, a test double returns what the test needs. Code that only calls
+the client needs nothing.
+
+### No licence code any more
+
+Pro is free of charge and needs no key, so Tsak no longer carries any licence code. Nothing reads a licence, nothing
+counts nodes against one, and nothing stops a node for one.
+
+Removed public types and members:
+
+- `redb.Tsak.Core.Extensions.LicenseConfigReader`;
+- `redb.Tsak.Core.Pro.Licensing.ITsakLicenseManager`, `TsakLicenseManager` and `TsakLicenseNodeLimitException`
+  (the whole `redb.Tsak.Core.Pro.Licensing` namespace);
+- `ClusterOptions.LicenseCheckIntervalIterations` (`Tsak:Cluster:LicenseCheckIntervalIterations`).
+
+Constructors that change:
+
+- `ClusterCoordinator` loses its `ITsakLicenseManager licenseManager` parameter and its optional
+  `IHostApplicationLifetime? appLifetime` parameter, which only the licence check used.
+- `RedbNodeRegistry` loses its `ITsakLicenseManager licenseManager` parameter.
+
+What a cluster sees:
+
+- Any number of nodes joins a group; no node is refused or stopped over a node count.
+- The periodic check in the coordinator's work loop that could stop a node (every `LicenseCheckIntervalIterations`
+  heartbeats) is gone.
+- The node registration lock stays: a starting node still takes it, and still refuses to register when it cannot get
+  it in 10 seconds, because the protocol check of the alive peers and the removal of records left by 4.0.x run under it.
+- The start-up log has no licence banner.
+
+What to do:
+
+- A host that builds the cluster through `AddTsakCluster` (the Worker does): nothing.
+- Code that constructs `ClusterCoordinator` or `RedbNodeRegistry` by hand, or substitutes `ITsakLicenseManager` in
+  tests: drop that argument (and `appLifetime` for `ClusterCoordinator`).
+- Code that referenced the removed types: delete it. There is nothing to replace it with.
+- A configuration that still sets `Tsak:Redb:License` (or `Tsak__Redb__License`, `Tsak__Redb__License__0`, ...), a
+  `License` key of a named `Redb` instance, or `Tsak:Cluster:LicenseCheckIntervalIterations`: nothing breaks. The
+  `License` keys are ignored silently and the cluster option is no longer bound; remove them when convenient.
+
 ## 4.5.0
 
 ### Package config beside a .tpkg

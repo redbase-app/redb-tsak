@@ -10,6 +10,7 @@ namespace redb.Tsak.Core.Controllers;
 /// <summary>
 /// Recent log access from in-memory ring buffer + log file management.
 /// GET /api/logs?afterId=-1&amp;limit=500&amp;level=Error — incremental log entries
+/// GET /api/logs?beforeId=1234&amp;limit=200 — the entries older than an id, newest first ("load older")
 /// GET /api/logs/files — list available log files
 /// GET /api/logs/files/{filename} — download log file as ZIP
 /// </summary>
@@ -21,14 +22,18 @@ public class LogsController : RedbController
     public object GetLogs(
         [FromQuery("afterId")] long? afterId,
         [FromQuery("limit")] int? limit,
-        [FromQuery("level")] string? level)
+        [FromQuery("level")] string? level,
+        [FromQuery("beforeId")] long? beforeId)
     {
+        if (afterId.HasValue && beforeId.HasValue)
+            return new { Error = "InvalidQuery", Message = "afterId and beforeId cannot be combined" };
+
         var buffer = Context.GetService<LogRingBuffer>();
         if (buffer is null)
             return new LogsResponse { Available = false, Entries = [] };
 
-        var entries = afterId.HasValue
-            ? buffer.GetAfter(afterId.Value, limit ?? 500, level)
+        var entries = afterId.HasValue ? buffer.GetAfter(afterId.Value, limit ?? 500, level)
+            : beforeId.HasValue ? buffer.GetBefore(beforeId.Value, limit ?? 200, level)
             : buffer.GetRecent(limit ?? 100, level);
 
         return new LogsResponse

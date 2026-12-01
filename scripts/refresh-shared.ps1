@@ -10,7 +10,7 @@
     no host rebuild, no giant archive re-spin.
 
     The script:
-      1. resolves the project (redb.Route/src/<name> OR <repoRoot>/<name>),
+      1. resolves the project (redb.Route/src/<name>, or redb.DB/src/<name> for the framework and providers),
       2. `dotnet publish`es it to a temp dir,
       3. copies <Lib>.dll (+ its runtimes/ native, if any) into the target shared directory,
       4. warns about any NEW transitive dependency the publish produced that is missing from the
@@ -55,6 +55,9 @@ $tsakRoot  = Split-Path -Parent $scriptDir          # redb.Tsak
 $repoRoot  = Split-Path -Parent $tsakRoot           # csharp/redb
 if ([string]::IsNullOrWhiteSpace($RouteSrc)) {
     $routeRoot = Join-Path (Join-Path $repoRoot "redb.Route") "src"
+    # As in build-shared.ps1: the framework and providers live under redb.DB/src (scripts/lib/RedbLayout.ps1,
+    # which the public redb-tsak repository does not carry).
+    . (Join-Path $repoRoot 'scripts\lib\RedbLayout.ps1')
 } else {
     $routeRoot = (Resolve-Path $RouteSrc).Path
     if (-not (Test-Path (Join-Path $routeRoot "redb.Route"))) {
@@ -67,10 +70,17 @@ if ([string]::IsNullOrWhiteSpace($SharedDir)) {
     $SharedDir = Join-Path (Join-Path (Join-Path (Join-Path $tsakRoot "src") "redb.Tsak.Worker") "Libs") "shared"
 }
 
-# Resolve project path: connectors under redb.Route/src, framework/providers at repo root.
+# Resolve project path: connectors under redb.Route/src; framework/providers under redb.DB/src in the
+# monorepo (Get-RedbProjectFile throws when the project is missing), at the repo root otherwise.
 $projPath = Join-Path (Join-Path $routeRoot $Lib) "$Lib.csproj"
-if (-not (Test-Path $projPath)) { $projPath = Join-Path (Join-Path $repoRoot $Lib) "$Lib.csproj" }
-if (-not (Test-Path $projPath)) { throw "Project for '$Lib' not found under redb.Route/src or repo root." }
+if (-not (Test-Path $projPath)) {
+    if ([string]::IsNullOrWhiteSpace($RouteSrc)) {
+        $projPath = Get-RedbProjectFile -RepoRoot $repoRoot -Name $Lib
+    } else {
+        $projPath = Join-Path (Join-Path $repoRoot $Lib) "$Lib.csproj"
+        if (-not (Test-Path $projPath)) { throw "Project for '$Lib' not found under $routeRoot or $repoRoot." }
+    }
+}
 
 if (-not (Test-Path $SharedDir)) { throw "Target shared dir not found: $SharedDir" }
 

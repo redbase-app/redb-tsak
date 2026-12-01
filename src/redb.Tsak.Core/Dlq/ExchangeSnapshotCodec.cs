@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using redb.Route.Abstractions;
 using redb.Route.Core;
+using redb.Route.Serialization;
 
 namespace redb.Tsak.Core.Dlq;
 
@@ -108,7 +109,7 @@ public static class ExchangeSnapshotCodec
         if (data is null) return null;
         return kind switch
         {
-            "bytes" => Convert.FromBase64String(data),
+            "bytes" => Base64Text.Decode(data),
             "string" => data,
             "json" => DeserializeJsonBody(type, data),
             _ => null
@@ -149,7 +150,7 @@ public static class ExchangeSnapshotCodec
             ContentType = a.ContentType,
             ContentId = a.ContentId,
             Headers = a.Headers,
-            Content = AttachmentContent.FromBytes(Convert.FromBase64String(a.Data)),
+            Content = AttachmentContent.FromBytes(Base64Text.Decode(a.Data)),
         });
     }
 

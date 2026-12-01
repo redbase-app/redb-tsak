@@ -18,6 +18,8 @@ builder.Host.UseSerilog((context, services, configuration) => configuration
 builder.Services.AddSingleton<INodeClientProvider, StandaloneClientProvider>();
 builder.Services.AddScoped<IAuthService, ConfigAuthService>();
 builder.Services.AddScoped<ToastService>();
+// The log lines a browser tab has seen, per node, for the life of its circuit (Logs page).
+builder.Services.AddScoped<LogTailCache>();
 
 // Pro — always called, mode check inside (like Core.Pro AddTsakCluster)
 builder.Services.AddTsakWebPro(builder.Configuration);
@@ -45,7 +47,7 @@ if (trustProxyHeaders)
                              | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto;
         // The dashboard sits directly behind the operator's own proxy; which hop is trusted is the
         // operator's choice, expressed by turning the flag on.
-        o.KnownNetworks.Clear();
+        o.KnownIPNetworks.Clear();
         o.KnownProxies.Clear();
     });
 }

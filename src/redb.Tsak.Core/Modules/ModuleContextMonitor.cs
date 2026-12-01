@@ -42,6 +42,8 @@ public sealed class ModuleContextMonitor
     {
     }
 
+    /// <param name="options">The hot-reload options.</param>
+    /// <param name="logger">Where unloads that do not finish are reported; null logs nothing.</param>
     /// <param name="firstPause">The pause after the first collection; each next one doubles, up to five seconds.</param>
     internal ModuleContextMonitor(HotReloadOptions options, ILogger? logger, TimeSpan firstPause)
     {

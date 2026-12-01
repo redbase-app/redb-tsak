@@ -1,3 +1,4 @@
+using redb.Route.Core;
 using redb.Tsak.Core.Contracts;
 using redb.Tsak.Contracts;
 
@@ -71,6 +72,7 @@ public class HealthCheckService
         var result = new HealthEvaluation();
 
         CheckContexts(result);
+        CheckRoutes(result);
         CheckMetrics(result);
 
         foreach (var contributor in _contributors)
@@ -162,6 +164,48 @@ public class HealthCheckService
             result.Checks["contexts"] = HealthStatus.Degraded;
         else
             result.Checks["contexts"] = HealthStatus.Unhealthy;
+    }
+
+    /// <summary>How many Errored routes the <c>routes</c> check names; the rest are counted.</summary>
+    public const int MaxListedRoutes = 10;
+
+    /// <summary>
+    /// A route of a started context that is <c>Errored</c> makes the <c>routes</c> check Unhealthy and is named in its
+    /// details: its consumer failed to start and waits for the context's start retry
+    /// (<c>RedbRoute:ConsumerStartRetry</c>), or the retries ran out, so the route takes no messages. Apache Camel's
+    /// supervising route controller reports such a route DOWN in both phases; as there,
+    /// <c>RedbRoute:ConsumerStartRetry:UnhealthyOnRestarting</c> and <c>UnhealthyOnExhausted</c> set to <c>false</c>
+    /// report the phase Degraded instead. Liveness does not read this check: a broker that is down must not restart the
+    /// node. A stopped context is the <c>contexts</c> check's.
+    /// </summary>
+    private void CheckRoutes(HealthEvaluation result)
+    {
+        var errored = new List<string>();
+        var unhealthy = false;
+        foreach (var (name, context) in _contextManager.GetAllContexts())
+        {
+            if (!context.IsStarted)
+                continue;
+            foreach (var route in context.Routes)
+            {
+                if (route.Status != RouteStatus.Errored)
+                    continue;
+                errored.Add(name + "/" + route.RouteId);
+                unhealthy |= context is not RouteContext routeContext || routeContext.IsErroredRouteUnhealthy(route);
+            }
+        }
+
+        if (errored.Count == 0)
+        {
+            result.Checks["routes"] = HealthStatus.Healthy;
+            return;
+        }
+
+        result.Checks["routes"] = unhealthy ? HealthStatus.Unhealthy : HealthStatus.Degraded;
+        var listed = string.Join(", ", errored.Take(MaxListedRoutes));
+        result.Details["routes"] = errored.Count > MaxListedRoutes
+            ? $"{errored.Count} route(s) Errored: {listed} and {errored.Count - MaxListedRoutes} more."
+            : $"{errored.Count} route(s) Errored: {listed}.";
     }
 
     private void CheckMetrics(HealthEvaluation result)

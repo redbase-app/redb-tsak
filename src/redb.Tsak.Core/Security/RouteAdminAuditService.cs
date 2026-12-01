@@ -19,7 +19,7 @@ namespace redb.Tsak.Core.Security;
 /// </para>
 /// <para>
 /// Until <see cref="Attach"/> is called — and permanently when Tsak runs without a database —
-/// events fall through to <paramref name="fallback"/>, the log sink.
+/// events fall through to the fallback the constructor takes, the log sink.
 /// </para>
 /// </summary>
 public sealed class RouteAdminAuditService : IAdminAuditService, IAsyncDisposable

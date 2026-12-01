@@ -19,8 +19,7 @@ internal static class RedbInstanceFactory
     /// Creates a named IRedbService from a config dictionary.
     /// </summary>
     /// <param name="name">Instance name (for logging).</param>
-    /// <param name="config">Config dictionary (Provider, ConnectionString, UsePro, License, etc.).</param>
-    /// <param name="fallbackLicense">Fallback license from Tsak:Redb:License if not specified per instance.</param>
+    /// <param name="config">Config dictionary (Provider, ConnectionString, UsePro, etc.).</param>
     /// <param name="logger">Optional logger for diagnostics.</param>
     /// <param name="saveInterceptorRegistry">
     /// The host's registry of save interceptors: given, the instance runs the interceptors modules subscribed through
@@ -30,7 +29,6 @@ internal static class RedbInstanceFactory
     public static (IRedbService Service, ServiceProvider Container) Create(
         string name,
         IDictionary<string, object?> config,
-        string? fallbackLicense,
         ILogger? logger = null,
         redb.Core.Interception.IRedbSaveInterceptorRegistry? saveInterceptorRegistry = null)
     {
@@ -43,7 +41,6 @@ internal static class RedbInstanceFactory
             throw new InvalidOperationException($"Named redb '{name}': 'ConnectionString' is required.");
 
         var usePro = GetBool(config, "UsePro");
-        var license = GetString(config, "License") ?? fallbackLicense;
 
         var services = new ServiceCollection();
 
@@ -56,8 +53,6 @@ internal static class RedbInstanceFactory
             services.AddRedbPro(options =>
             {
                 ConfigureProvider(options, provider, connectionString, name, isPro: true);
-                if (!string.IsNullOrEmpty(license))
-                    options.WithLicense(license);
                 options.Configure(c => ApplyConfig(c, config));
             });
         }

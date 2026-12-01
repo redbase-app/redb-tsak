@@ -125,7 +125,14 @@ else
     [Parameter] public string NodeId { get; set; } = "";
 
     private bool _loading = true;
-    private string _statusFilter = "";
+    // The status filter travels in the address (?status=Started), so a reload, a shared link and the node switcher keep it.
+    [SupplyParameterFromQuery(Name = "status")] public string? StatusQuery { get; set; }
+    private string _statusValue = "";
+    private string _statusFilter
+    {
+        get => _statusValue;
+        set { _statusValue = value ?? ""; QueryState.Set(Nav, "status", _statusValue); }
+    }
     private string _searchText = "";
     private RouteEntry[] _allRoutes = [];
     private readonly HashSet<string> _collapsed = new();
@@ -165,6 +172,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        _statusValue = StatusQuery ?? "";
         // _cts BEFORE the initial load — a component disposed mid-load must not start an
         // unstoppable orphan poll loop afterwards (review 2026-09-02, С19).
         _cts = new CancellationTokenSource();

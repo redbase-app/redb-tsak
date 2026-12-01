@@ -6,8 +6,10 @@
 @inject ToastService Toast
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject LogTailCache Tails
 @using redb.Tsak.Client
 @using redb.Tsak.Contracts
+@using Microsoft.AspNetCore.Components.Web.Virtualization
 @implements IDisposable
 
 <TsakPageHeader Title="Logs" Description="Live log viewer and log file downloads"
@@ -17,7 +19,7 @@
 
 <div style="display: flex; gap: var(--space-2); margin-bottom: var(--space-4);">
     <button class="btn @(_activeTab == "live" ? "btn-primary" : "btn-secondary") btn-sm"
-            @onclick='() => _activeTab = "live"'>
+            @onclick="SwitchToLive">
         <TsakIcon Name="activity" Size="14" /> Live
     </button>
     <button class="btn @(_activeTab == "files" ? "btn-primary" : "btn-secondary") btn-sm"
@@ -30,7 +32,7 @@
 {
     @* Filters *@
     <div style="display: flex; gap: var(--space-2); margin-bottom: var(--space-3); flex-wrap: wrap; align-items: center;">
-        <select class="form-input" style="width: 120px;" @bind="_levelFilter">
+        <select class="form-input" style="width: 120px;" @bind="_levelFilter" @bind:after="WriteFilters">
             <option value="">All Levels</option>
             <option value="VRB">Verbose</option>
             <option value="DBG">Debug</option>
@@ -40,22 +42,37 @@
             <option value="FTL">Fatal</option>
         </select>
         <input class="form-input" style="width: 260px;" type="text" placeholder="Search text…"
-               @bind="_searchText" @bind:event="oninput" />
+               @bind="_searchText" @bind:event="oninput" @onblur="WriteFilters" />
         <label style="display: flex; align-items: center; gap: var(--space-1); font-size: var(--font-size-sm); cursor: pointer;">
             <input type="checkbox" @bind="_autoScroll" /> Auto-scroll
         </label>
         <button class="btn btn-secondary btn-sm" @onclick="ClearLive">
             <TsakIcon Name="trash" Size="14" /> Clear
         </button>
-        <span class="text-xs text-secondary" style="margin-left: auto;">
-            @_entries.Count / @(_bufferCapacity ?? 0) buffered
+        <span class="text-xs text-secondary" style="margin-left: auto;"
+              title="Lines this page holds for the node / lines the node keeps in its buffer">
+            @(_tail?.LineCount ?? 0) shown / @(_tail?.BufferCapacity ?? 0) in the node's buffer
         </span>
     </div>
 
-    @* Log entries *@
+    @if (_tail is { Unavailable: true })
+    {
+        <div class="text-sm text-secondary" style="margin-bottom: var(--space-2);">This node keeps no log buffer.</div>
+    }
+
+    @* Log entries: the rows the page holds, filtered here; only the ones on screen are rendered. *@
     <div class="card" style="padding: 0; flex: 1; min-height: 0; display: flex; flex-direction: column;">
         <div id="logScrollContainer" style="flex: 1; overflow-y: auto; font-family: var(--font-mono); font-size: var(--font-size-xs);">
-            @if (FilteredEntries.Length == 0)
+            @if (_tail is { HasOlder: true })
+            {
+                <div class="log-older">
+                    <button class="btn btn-secondary btn-sm" @onclick="LoadOlder" disabled="@_loadingOlder">
+                        <TsakIcon Name="chevron-up" Size="14" /> @(_loadingOlder ? "Loading…" : $"Load {LogTail.OlderPage} older")
+                    </button>
+                </div>
+            }
+            @{ var view = FilteredRows; }
+            @if (view.Count == 0)
             {
                 <div class="empty-state" style="padding: var(--space-6);">
                     <TsakIcon Name="terminal" Size="32" />
@@ -74,21 +91,27 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var entry in FilteredEntries)
-                        {
-                            <tr style="@GetRowStyle(entry.Level)">
-                                <td class="mono" title="@LogTime.FormatWithOffset(entry.Timestamp)">@LogTime.Format(entry.Timestamp)</td>
-                                <td><TsakBadge Text="@entry.Level" Variant="@GetLevelVariant(entry.Level)" ShowDot="false" /></td>
-                                <td style="word-break: break-word; white-space: pre-wrap;">
-                                    @entry.Message
-                                    @if (!string.IsNullOrEmpty(entry.Exception))
-                                    {
-                                        <pre style="margin-top: var(--space-1); color: var(--status-error); font-size: inherit;">@entry.Exception</pre>
-                                    }
-                                </td>
-                                <td class="text-secondary" style="word-break: break-all;">@(ShortenSource(entry.Source))</td>
-                            </tr>
-                        }
+                        <Virtualize Items="view" Context="row" ItemSize="24" OverscanCount="30" SpacerElement="tr">
+                            @if (row.Entry is { } entry)
+                            {
+                                <tr style="@GetRowStyle(entry.Level)">
+                                    <td class="mono" title="@LogTime.FormatWithOffset(entry.Timestamp)">@LogTime.Format(entry.Timestamp)</td>
+                                    <td><TsakBadge Text="@entry.Level" Variant="@GetLevelVariant(entry.Level)" ShowDot="false" /></td>
+                                    <td style="word-break: break-word; white-space: pre-wrap;">
+                                        @entry.Message
+                                        @if (!string.IsNullOrEmpty(entry.Exception))
+                                        {
+                                            <pre style="margin-top: var(--space-1); color: var(--status-error); font-size: inherit;">@entry.Exception</pre>
+                                        }
+                                    </td>
+                                    <td class="text-secondary" style="word-break: break-all;">@(ShortenSource(entry.Source))</td>
+                                </tr>
+                            }
+                            else
+                            {
+                                <tr class="log-marker"><td colspan="4">@row.Marker</td></tr>
+                            }
+                        </Virtualize>
                     </tbody>
                 </table>
             }
@@ -154,11 +177,29 @@ else
     private string _searchText = "";
     private bool _autoScroll = true;
 
-    // Live state
-    private readonly List<LogEntry> _entries = new();
-    private long _lastId = -1;
-    private int? _bufferCapacity;
+    // The tab, the level and the search travel in the address (?tab=files, ?level=ERR, ?q=..), so a reload, a shared
+    // link and the node switcher keep them. The search is written when the field is left, not on every key.
+    private static readonly string[] Tabs = ["live", "files"];
+    private static readonly string[] Levels = ["", "VRB", "DBG", "INF", "WRN", "ERR", "FTL"];
+    [SupplyParameterFromQuery(Name = "tab")] public string? TabQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "level")] public string? LevelQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "q")] public string? SearchQuery { get; set; }
+
+    private void WriteFilters() =>
+        QueryState.Set(Nav, new Dictionary<string, string?> { ["level"] = _levelFilter, ["q"] = _searchText });
+
+    private void SwitchToLive()
+    {
+        _activeTab = "live";
+        QueryState.Set(Nav, "tab", _activeTab, "live");
+    }
+
+    // Live state: the node's tail, kept by the circuit (LogTailCache), so a return to this page shows what was seen and
+    // reads only what is new.
+    private LogTail? _tail;
     private bool _shouldScroll;
+    private bool _loadingOlder;
+    private bool _jumpToBottom;
 
     // Files state
     private LogFileInfo[]? _logFiles;
@@ -174,35 +215,35 @@ else
         get { try { return _cts?.Token ?? default; } catch (ObjectDisposedException) { return default; } }
     }
 
-    private LogEntry[] FilteredEntries
-    {
-        get
-        {
-            IEnumerable<LogEntry> source = _entries;
-            if (!string.IsNullOrEmpty(_levelFilter))
-                source = source.Where(e => string.Equals(e.Level, _levelFilter, StringComparison.OrdinalIgnoreCase));
-            if (!string.IsNullOrEmpty(_searchText))
-                source = source.Where(e =>
-                    e.Message.Contains(_searchText, StringComparison.OrdinalIgnoreCase) ||
-                    (e.Source?.Contains(_searchText, StringComparison.OrdinalIgnoreCase) ?? false) ||
-                    (e.Exception?.Contains(_searchText, StringComparison.OrdinalIgnoreCase) ?? false));
-            return source.ToArray();
-        }
-    }
+    // The rows the page holds, filtered here (no request to the node); markers always stay.
+    private List<LogRow> FilteredRows => LogFilter.Apply(_tail?.Rows ?? [], _levelFilter, _searchText);
 
     protected override async Task OnInitializedAsync()
     {
         // _cts BEFORE the initial load — a component disposed mid-load must not start an
         // unstoppable orphan poll loop afterwards (review 2026-09-02, С19).
         _cts = new CancellationTokenSource();
-        await FetchIncremental();
+        _activeTab = QueryState.OneOf(TabQuery, Tabs, "live");
+        _levelFilter = QueryState.OneOf(LevelQuery, Levels, "");
+        _searchText = SearchQuery ?? "";
+        _tail = Tails.Get(NodeId);
+        if (_activeTab == "files") await LoadFiles();
+        await FetchIncremental(poll: false);
+        // Opening the page shows the newest lines, wherever the page was scrolled last time.
+        _jumpToBottom = true;
         if (!_cts.IsCancellationRequested)
             _ = PollLoop(_cts.Token);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_shouldScroll)
+        if (_jumpToBottom)
+        {
+            _jumpToBottom = false;
+            _shouldScroll = false;
+            await JS.InvokeVoidAsync("tsakLogs.scrollToBottom", "logScrollContainer");
+        }
+        else if (_shouldScroll)
         {
             _shouldScroll = false;
             await JS.InvokeVoidAsync("tsakLogs.autoScroll", "logScrollContainer");
@@ -216,56 +257,69 @@ else
         {
             if (_activeTab == "live")
             {
-                await FetchIncremental();
+                await FetchIncremental(poll: true);
                 await InvokeAsync(StateHasChanged);
             }
         });
     }
 
-    private async Task FetchIncremental()
+    private async Task FetchIncremental(bool poll)
     {
-        var client = NodeProvider.GetClient(NodeId);
-        if (client is null) return;
+        if (_tail is null || NodeProvider.GetClient(NodeId) is not { } client) return;
 
+        // The node's start time from the topology tells a restart apart; a poll reads the cached topology only.
+        var topology = poll ? NodeProvider.Topology : NodeProvider.Topology ?? await NodeProvider.LoadTopologyAsync();
+        var started = topology?.Nodes.FirstOrDefault(n => n.NodeId == NodeId)?.StartedAt;
+        var startedAt = started is { } s && s != default ? s : (DateTimeOffset?)null;
+
+        var before = _tail.LastId;
         try
         {
-            var response = await client.GetLogsAsync(afterId: _lastId, limit: 500, ct: Ct);
-            if (response is not { Available: true, Entries: { } entries }) return;
-
-            _bufferCapacity = response.BufferCapacity;
-
-            if (entries.Length > 0)
-            {
-                _entries.AddRange(entries);
-                _lastId = entries[^1].Id;
-                _shouldScroll = _autoScroll;
-
-                // Trim to buffer capacity (sliding window)
-                var cap = _bufferCapacity ?? 2000;
-                if (_entries.Count > cap)
-                    _entries.RemoveRange(0, _entries.Count - cap);
-            }
+            await _tail.SyncAsync(new ClientLogSource(client), startedAt, poll, Ct);
         }
-        catch { }
+        catch (OperationCanceledException) when (Ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            // A node that does not answer leaves the lines on screen; the next poll tries again.
+            Log.LogDebug(ex, "Reading the log of node {Node} failed", NodeId);
+        }
+        if (_tail.LastId != before) _shouldScroll = _autoScroll;
+    }
+
+    private async Task LoadOlder()
+    {
+        if (_tail is null || NodeProvider.GetClient(NodeId) is not { } client) return;
+        _loadingOlder = true;
+        try
+        {
+            await _tail.LoadOlderAsync(new ClientLogSource(client), Ct);
+        }
+        catch (OperationCanceledException) when (Ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Toast.Error($"Could not load older lines: {ex.Message}");
+        }
+        finally
+        {
+            _loadingOlder = false;
+        }
     }
 
     private async Task RefreshLive()
     {
         if (_activeTab == "live")
-            await FetchIncremental();
+            await FetchIncremental(poll: false);
         else
             await LoadFiles();
     }
 
-    private void ClearLive()
-    {
-        _entries.Clear();
-        // Keep _lastId so we only get new entries from now
-    }
+    // Clears the view; new lines keep coming, and "load older" brings the cleared ones back.
+    private void ClearLive() => _tail?.Clear();
 
     private async Task SwitchToFiles()
     {
         _activeTab = "files";
+        QueryState.Set(Nav, "tab", _activeTab, "live");
         await LoadFiles();
     }
 

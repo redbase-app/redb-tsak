@@ -32,101 +32,61 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Pending changes live in `changelog/unreleased/` until the release; `pwsh scripts/changelog.ps1 -Preview` shows them.
 
-## [4.7.8] — 2026-11-30
+## [4.8.0] — 2026-12-01
 
-### Changed
+### Breaking
 
-- **Tsak 4.7.8 and its images run on redb 4.7.8, with its fixes for a save from an older Props class and for filters
-  on a field of a dictionary entry.** Apart from the fix below, Tsak's code is unchanged. A database needs no conversion
-  step. Packages: `redb.Tsak.Core`, `redb.Tsak.Worker`.
-
-### Fixed
-
-- **The web console escapes line breaks in every logged node id the same way.** Values that contain no line
-  break used to skip the escaping, and code scanners that check log forging flagged those log lines; every value now
-  goes through it. The logged text does not change.
-
-## [4.7.7] — 2026-11-28
-
-### Changed
-
-- **Tsak 4.7.7 and its images run on redb 4.7.7, which makes fewer round trips per Pro list call and runs several
-  groupings faster.** Apart from the two fixes below, Tsak's code is unchanged. A database needs no conversion step. Packages: `redb.Tsak.Core`, `redb.Tsak.Worker`.
-
-### Fixed
-
-- **A node's start time and uptime count from the start of the node.** The monitoring page took them from the first
-  request for system info, so a node up for hours showed a few seconds after the dashboard first opened it.
-  `/api/system/info` and the cluster topology now report the same start time, the start of the node's process, which
-  also no longer moves when a node registers again. Packages: `redb.Tsak.Core`, `redb.Tsak.Core.Pro`.
-- **A node page of the dashboard shows the node in its address after an in-app change of node.** Following a link to
-  the same page of another node kept the previous node's data on screen until the page's next refresh, and for good on
-  the Storage, Dead-letter and Audit pages; the page is now built anew for the new node. Packages: `redb.Tsak.Web`.
-
-## [4.7.6] — 2026-11-27
-
-### Changed
-
-- **Tsak 4.7.6 and its images run on redb 4.7.6, which loads pages with less memory and plans more queries through the
-  indexes.** Tsak's own code is unchanged. A database needs no conversion step. Packages: `redb.Tsak.Core`, `redb.Tsak.Worker`.
-
-## [4.7.5] — 2026-11-24
-
-### Changed
-
-- **Tsak 4.7.5 runs on redb 4.7.5, which stores `TimeSpan` and `TimeOnly` as ticks.** Tsak's own data holds no such
-  values, so an existing Tsak database needs no conversion before the first start. Every node and image that shares the
-  database still moves to 4.7.5 together; there is no way back except a backup. Packages: `redb.Tsak.Core`, `redb.Tsak.Worker`.
-- **The start-up log no longer mentions a licence.** The Pro banner is a plain welcome, without a link to buy anything
-  or a free-tier notice, and the cluster dashboard no longer warns that it runs without a licence: Pro is free of
-  charge and needs no key. Packages: `redb.Tsak.Core.Pro`, `redb.Tsak.Web.Pro`.
-
-### Fixed
-
-- **The dashboard writes a node id from the page address into its log with line breaks escaped.** A `%0D%0A` in the
-  address could start a forged line in a plain-text log.
-
-## [4.7.2] — 2026-11-13
-
-### Changed
-
-- **Built on redb 4.7.2 and redb.Route 4.7.2.** The images and archives take the SQLite fix of redb 4.7.2: a save repeated
-  after a rolled-back transaction no longer overwrites another object. redb.Tsak itself has no change.
-
-## [4.7.1] — 2026-11-11
-
-### Security
-
-- **Archives ship the .NET 10.0.15 runtime, SignalR client dependencies are patched.** The self-contained archives
-  carried the 10.0.14 runtime, affected by CVE-2026-114147 (ASP.NET Core denial of service); they now carry 10.0.15.
-  The container images already run on the patched base. Replace the archive or pull the new image.
-
-### Fixed
-
-- **Dashboard log lines show their date.** The Logs page (Live tab) and the node's Logs tab showed only the time of a
-  line; they now show `yyyy-MM-dd HH:mm:ss.fff` in the node's time zone, with the UTC offset in the tooltip. The Files
-  tab labels its modification time as UTC. Packages: `redb.Tsak.Web`.
-- **The cluster dashboard waits for the redb schema on its first start instead of failing once.** Against an empty
-  database it no longer logs a hosting failure before the worker has created the schema: it waits, up to 300 s by
-  default (`Tsak:Web:SchemaWaitSeconds`, `0` keeps the old behaviour), and then fails with a message naming the cause. Packages: `redb.Tsak.Web.Pro`.
-
-## [4.7.0] — 2026-11-06
+- **`ITsakApiClient` has a new member, `GetLogsBeforeAsync`.** A class of your own that implements the interface (a
+  test double, a wrapper) adds it; code that only calls the client is not affected. Packages: `redb.Tsak.Client`. Upgrade: [UPGRADING.md](UPGRADING.md#itsakapiclient-has-getlogsbeforeasync).
+- **Tsak no longer has licence code.** `ITsakLicenseManager`, `TsakLicenseManager`, `TsakLicenseNodeLimitException`,
+  `LicenseConfigReader` and `ClusterOptions.LicenseCheckIntervalIterations` are removed, and `ClusterCoordinator` and
+  `RedbNodeRegistry` lose their licence parameter. A cluster has no node limit; a `License` setting is ignored. Packages: `redb.Tsak.Core`, `redb.Tsak.Core.Pro`, `redb.Tsak.Web.Pro`. Upgrade: [UPGRADING.md](UPGRADING.md#no-licence-code-any-more).
+- **An `Errored` route makes the node not ready.** A route whose consumer failed to start (a broker not up yet) used to
+  leave `/api/health/ready` at `200`; the new `routes` check is now Unhealthy and names the route until the start retry
+  starts it, so readiness answers `503`. Liveness is unchanged. Packages: `redb.Tsak.Core`. Upgrade: [UPGRADING.md](UPGRADING.md#an-errored-route-makes-the-node-not-ready).
+- **The redb.Tsak libraries target .NET 10 and .NET 11; .NET 8 and .NET 9 are no longer targets.** Both reached end of
+  support on 10 November 2026. A host or module on .NET 8 or 9 stays on 4.7.x or moves to .NET 10. The worker and the
+  dashboard stay .NET 10 applications. Upgrade: [UPGRADING.md](UPGRADING.md#net-10-and-net-11-only).
 
 ### Added
 
-- **The worker ships the xmljson data format.** A route package can convert XML to JSON and back with
-  `<dataFormat type="redb.Route.DataFormats.XmlJson.XmlJsonDataFormat, redb.Route.DataFormats.XmlJson">`, `<marshal type>`
-  or `MarshalXmlJson` on the worker without carrying `redb.Route.DataFormats.XmlJson.dll` in the package.
+- **`GET /api/logs?beforeId=` pages the node's log buffer backwards.** It returns the entries older than the given id,
+  newest first (200 by default), for a "load older" view; `TsakApiClient.GetLogsBeforeAsync` calls it. `afterId` and
+  `beforeId` cannot be combined. Packages: `redb.Tsak.Core`, `redb.Tsak.Client`.
+- **The worker's `RedbRoute` section applies to every module context**: the consumer start retry, thread pool profiles,
+  attachment limits and the other route engine options. Before, Tsak ignored the section and ran each context on the
+  defaults. The REST API's own context keeps the defaults. Packages: `redb.Tsak.Core`.
+- **A node switcher in the dashboard's top bar.** On a cluster the chip shows the node of the page; its list shows every
+  node with its state (up or down and since when, leader, cordoned, version) and opens the same page, sub-page and
+  address query on the chosen node. Keys: `n` opens it, `[` and `]` go to the previous and next node of the group. A
+  page of a node that is down says so above its content; a route that is not on the chosen node says that too. Packages: `redb.Tsak.Web`.
 
-### Deprecated
+### Changed
 
-- **.NET 8 and .NET 9 targets end with 4.7.** Microsoft's support for both ends on 10 November 2026, so 4.7.0 is the
-  last release whose packages target them; from 4.8.0 the packages target .NET 10 and later. The images already run on
-  .NET 10 and do not change. Fixes on the 4.7.x line are still built for .NET 8, 9 and 10 while those lines can be built
-  without known vulnerabilities. Move projects that reference the packages to .NET 10 before taking 4.8.
+- **Tsak 4.8.0 and its images run on redb 4.8.0 and redb.Route 4.8.0.** The worker's store takes the redb 4.8.0 database
+  upgrade at its first start; all nodes of one cluster database move to 4.8.0 together, as the redb 4.8.0 upgrade notes
+  describe. Packages: `redb.Tsak.Core`, `redb.Tsak.Worker`.
+- **The dashboard keeps a page's filters in its address.** The time range of a node page, the status filter of Routes,
+  the type of Endpoints, the search of Dead-letter and Audit, and the tab, level and search of Logs now survive a reload,
+  a shared link and a change of node. Packages: `redb.Tsak.Web`.
+- **The dashboard's log page keeps what it has read of each node while the browser tab is open.** Coming back to a
+  node shows its lines at once and reads only the new ones; lines the node dropped meanwhile show as "N lines skipped",
+  a restart of the node starts the view anew, "load older" pages back through the node's buffer, and long views scroll
+  without slowing down. The filter works on the lines already read. Packages: `redb.Tsak.Web`.
+- **Microsoft dependencies move to the 10.0.15 servicing line.** Microsoft.Extensions.*, Microsoft.Data.Sqlite, System.Security.Cryptography.Xml / Pkcs and the ASP.NET Core packages are referenced at 10.0.15 (was 10.0.13). An
+  application that pins one of them lower raises its pin.
+- **The worker and stack images check liveness instead of a running process.** Their Docker `HEALTHCHECK` now calls
+  `GET /api/health/live` on the management API, so a hung worker shows as unhealthy; a route that failed to start does
+  not. A deployment that overrides `HEALTHCHECK` sees no change; one with `Tsak:Api:Enabled=false` or the API bound to one
+  non-loopback address overrides it (DEPLOYMENT.md, "Container health").
+
+### Fixed
+
+- **Stored dead-letter bodies and attachments and base64 module signatures read the same on .NET 10 and .NET 11.** A
+  base64 value whose last character has non-zero unused bits, refused by .NET 11, is decoded as .NET 10 decodes it.
 
 ## Earlier versions
 
-Earlier releases are archived by line in [changelog/](changelog/): [4.6.x](changelog/CHANGELOG-4.6.x.md), [4.5.x](changelog/CHANGELOG-4.5.x.md), [4.4.x](changelog/CHANGELOG-4.4.x.md), [4.3.x](changelog/CHANGELOG-4.3.x.md), [4.2.x](changelog/CHANGELOG-4.2.x.md), [4.1.x](changelog/CHANGELOG-4.1.x.md), [4.0.x](changelog/CHANGELOG-4.0.x.md), [3.x](changelog/CHANGELOG-3.x.md), [2.x](changelog/CHANGELOG-2.x.md), [1.x](changelog/CHANGELOG-1.x.md).
+Earlier releases are archived by line in [changelog/](changelog/): [4.7.x](changelog/CHANGELOG-4.7.x.md), [4.6.x](changelog/CHANGELOG-4.6.x.md), [4.5.x](changelog/CHANGELOG-4.5.x.md), [4.4.x](changelog/CHANGELOG-4.4.x.md), [4.3.x](changelog/CHANGELOG-4.3.x.md), [4.2.x](changelog/CHANGELOG-4.2.x.md), [4.1.x](changelog/CHANGELOG-4.1.x.md), [4.0.x](changelog/CHANGELOG-4.0.x.md), [3.x](changelog/CHANGELOG-3.x.md), [2.x](changelog/CHANGELOG-2.x.md), [1.x](changelog/CHANGELOG-1.x.md).
 The worker's development log of March 2026, before the versioned releases, is
 [changelog/worker-devlog-2026-03.md](changelog/worker-devlog-2026-03.md).

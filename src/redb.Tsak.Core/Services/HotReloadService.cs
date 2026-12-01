@@ -1556,6 +1556,9 @@ public sealed class HotReloadService : IDisposable
         return lastWrite.ToString("yyyy.MM.dd.HHmm", System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    /// <param name="Alc">The load context of this version; null for a version found at startup.</param>
+    /// <param name="DllPath">The entry assembly of this version.</param>
+    /// <param name="Version">The version this module reports.</param>
     /// <param name="LiveModule">
     /// The instance that ran this version, kept from the moment it was swapped out. For a version loaded
     /// outside hot reload (<see cref="Alc"/> is null: startup discovery) it is the only copy of that code once

@@ -1,7 +1,7 @@
 namespace redb.Tsak.Core.Security;
 
 /// <summary>
-/// Persistent store for API keys. Implementations: config-based, redb EAV-based, etc.
+/// Persistent store for API keys. Implementations: config-based, redb-backed, etc.
 /// </summary>
 public interface IApiKeyStore
 {

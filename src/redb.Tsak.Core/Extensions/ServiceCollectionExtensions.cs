@@ -163,13 +163,6 @@ public static class ServiceCollectionExtensions
             ? parsed
             : PropsSaveStrategy.DeleteInsert;
 
-        // The Tsak license (tsak.cluster, tsak.web.pro, ...) is INDEPENDENT of the
-        // redb database tier. UsePro only selects Free (AddRedb) vs Pro (AddRedbPro)
-        // redb providers; the license must land in the shared LicenseStore either
-        // way, so Tsak Pro features (multi-node cluster, web dashboard) work even on
-        // a Free redb database.
-        var license = LicenseConfigReader.Read(configuration, "Tsak:Redb:License");
-
         if (usePro)
         {
             services.AddRedbPro(options =>
@@ -180,9 +173,6 @@ public static class ServiceCollectionExtensions
                     options.UseSqlite(connectionString);
                 else
                     options.UsePostgres(connectionString);
-
-                if (!string.IsNullOrEmpty(license))
-                    options.WithLicense(license);   // registers the license (redb Pro + LicenseStore)
 
                 options.Configure(c =>
                 {
@@ -198,11 +188,6 @@ public static class ServiceCollectionExtensions
         }
         else
         {
-            // Free redb DB, but still honour the Tsak license so tsak.cluster /
-            // tsak.web.pro unlock — UsePro governs only the redb DB tier.
-            if (!string.IsNullOrEmpty(license))
-                redb.Licensing.LicenseStore.AddLicense(license);
-
             services.AddRedb(options =>
             {
                 if (provider is "mssql" or "sqlserver")

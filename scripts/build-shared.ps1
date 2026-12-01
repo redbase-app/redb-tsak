@@ -32,7 +32,7 @@
     Build configuration. Default: Debug (dev). Publish pipeline passes Release.
 
 .PARAMETER Tfms
-    Target framework monikers. Default: net10.0. Publish may pass e.g. net8.0,net10.0.
+    Target framework monikers. Default: net10.0, the framework of the worker; the release builds net10.0 only.
 
 .PARAMETER OutRoot
     When set, switches to PUBLISH mode and writes shared-<tfm> dirs under this root
@@ -62,7 +62,7 @@
 .EXAMPLE
     ./scripts/build-shared.ps1
     ./scripts/build-shared.ps1 -Clean -Only IbmMq,RabbitMQ
-    ./scripts/build-shared.ps1 -Configuration Release -Tfms net8.0,net10.0 -OutRoot publish/staging
+    ./scripts/build-shared.ps1 -Configuration Release -Tfms net10.0 -OutRoot publish/staging
     ./scripts/build-shared.ps1 -SelfTest
 #>
 param(
@@ -84,7 +84,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# pwsh -File passes "-Tfms net8.0,net10.0" / "-Only a,b" as a single element — normalize.
+# pwsh -File passes "-Tfms a,b" / "-Only a,b" as a single element — normalize.
 $Tfms = @($Tfms | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 
@@ -193,7 +193,7 @@ if ($SelfTest) {
     } | Sort-Object { $_.Version })
     if ($builds.Count -lt 2) { throw "Self-test needs two builds of Microsoft.IdentityModel.Tokens in $cache; found $($builds.Count)." }
     $low = $builds[0]; $high = $builds[-1]
-    $tmp = Join-Path $env:TEMP ("tsak_shared_selftest_" + [guid]::NewGuid().ToString('N'))
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("tsak_shared_selftest_" + [guid]::NewGuid().ToString('N'))
     $layer = Join-Path $tmp "layer"
     New-Item -ItemType Directory -Path $layer -Force | Out-Null
     try {
@@ -254,6 +254,10 @@ $repoRoot  = Split-Path -Parent $tsakRoot              # csharp/redb
 # question nobody should have to ask.
 if ([string]::IsNullOrWhiteSpace($RouteSrc)) {
     $routeRoot = Join-Path (Join-Path $repoRoot "redb.Route") "src"
+    # The framework and provider projects live under redb.DB/src in the monorepo; the layout is written down
+    # once, in scripts/lib/RedbLayout.ps1. That file is not part of the public redb-tsak repository, which is
+    # why it is loaded in the monorepo layout only.
+    . (Join-Path $repoRoot 'scripts/lib/RedbLayout.ps1')
 } else {
     $routeRoot = (Resolve-Path $RouteSrc).Path
     if (-not (Test-Path (Join-Path $routeRoot "redb.Route"))) {
@@ -261,6 +265,7 @@ if ([string]::IsNullOrWhiteSpace($RouteSrc)) {
         if (Test-Path (Join-Path $nested "redb.Route")) { $routeRoot = $nested }
     }
 }
+$monorepo = [string]::IsNullOrWhiteSpace($RouteSrc)
 if (-not (Test-Path $routeRoot)) {
     throw "Route sources not found: $routeRoot. Pass -RouteSrc <path to a redb-route checkout>."
 }
@@ -343,7 +348,7 @@ if (-not (Test-Path $routeRoot)) { throw "redb.Route source not found at $routeR
 # to a version with an older file date never replaced its predecessor: 4.4.0-beta.1 shipped JsonPath.Net 3.0.2
 # and Json.More 3.0.1 in the layer while every deps.json and the host said 2.2.0, and the worker logged two
 # "Failed to load shared assembly". Now each run publishes into a folder of its own, removed when the run ends.
-$runTemp = Join-Path $env:TEMP ("tsak_shared_run_" + [guid]::NewGuid().ToString('N'))
+$runTemp = Join-Path ([IO.Path]::GetTempPath()) ("tsak_shared_run_" + [guid]::NewGuid().ToString('N'))
 
 # What a project's publish put on disk must be what its deps.json resolved: an assembly whose version differs
 # from the deps.json entry is a leftover, not this build's output. Checked for lib and runtimes/<rid> entries.
@@ -390,11 +395,13 @@ function Build-Tfm([string]$tfm, [string]$sharedDir, [string[]]$runtimeDirs) {
     $placed = @{}                                        # relative path -> version and project of the copy in the layer
     $mismatches = [System.Collections.ArrayList]::new()
     foreach ($proj in $projects) {
-        # Connectors live under redb.Route/src/<name>; framework/providers (redb.Core[.Pro],
-        # redb.Postgres[.Pro], redb.MSSql[.Pro], redb.SQLite[.Pro]) live at the repo root.
+        # Connectors live under redb.Route/src/<name>. The framework and providers (redb.Core[.Pro],
+        # redb.Postgres[.Pro], redb.MSSql[.Pro], redb.SQLite[.Pro]) live under redb.DB/src in the
+        # monorepo: Get-RedbProjectFile resolves them and stops the run when one is missing.
         $projPath = Join-Path (Join-Path $routeRoot $proj) "$proj.csproj"
         if (-not (Test-Path $projPath)) {
-            $projPath = Join-Path (Join-Path $repoRoot $proj) "$proj.csproj"
+            $projPath = if ($monorepo) { Get-RedbProjectFile -RepoRoot $repoRoot -Name $proj }
+                        else { Join-Path (Join-Path $repoRoot $proj) "$proj.csproj" }
         }
         if (-not (Test-Path $projPath)) {
             Write-Host "  SKIP $proj (project not found)" -ForegroundColor Yellow
@@ -403,7 +410,7 @@ function Build-Tfm([string]$tfm, [string]$sharedDir, [string[]]$runtimeDirs) {
 
         $tmpPub = Join-Path (Join-Path $runTemp $tfm) $proj
         Write-Host "  $proj ($tfm)..." -NoNewline
-        $logFile = Join-Path $env:TEMP "tsak_shared_$tfm`_$proj.log"
+        $logFile = Join-Path ([IO.Path]::GetTempPath()) "tsak_shared_$tfm`_$proj.log"
         & dotnet publish $projPath -c $Configuration -f $tfm --nologo -v q -o $tmpPub 2>&1 |
             Out-File -FilePath $logFile -Encoding UTF8
         if ($LASTEXITCODE -ne 0) {
