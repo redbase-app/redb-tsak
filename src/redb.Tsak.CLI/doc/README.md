@@ -105,6 +105,7 @@ tsak scheduler resume <group> <name>   # Resume a paused job
 ```bash
 tsak cluster status           # Cluster state, node ID, leader, epoch
 tsak cluster nodes            # All nodes with heartbeat info
+tsak cluster metrics          # Latest metrics record of every node
 tsak cluster rebalance        # Trigger rebalance (asks confirmation)
 tsak cluster rebalance -y     # Rebalance without confirmation
 ```

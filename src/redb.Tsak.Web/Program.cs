@@ -29,15 +29,15 @@ builder.Services.AddTsakWebPro(builder.Configuration);
 // what makes the dashboard a proper BFF — the browser holds only the cookie; the server holds the
 // Tsak keys and only uses them for an authenticated principal. Pages are gated by the [Authorize]
 // attribute they inherit from Components/_Imports.razor (AuthorizeRouteView enforces the page's
-// own authorize metadata — it is NOT a gate by itself; review 2026-09-02, К1); plain HTTP
+// own authorize metadata — it is NOT a gate by itself); plain HTTP
 // endpoints (e.g. the log-download proxy) carry explicit RequireAuthorization.
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddCascadingAuthenticationState();
 
 // Behind a TLS-terminating reverse proxy (the DEPLOYMENT.md nginx shape) the app must honor
 // X-Forwarded-Proto/For — otherwise it sees plain HTTP, issues the auth cookie without Secure and
-// never sends HSTS, and the login throttle cannot see real client addresses (review 2026-09-02,
-// В12/В15). Opt-in, mirroring the worker's Tsak:Http:TrustedProxies posture.
+// never sends HSTS, and the login throttle cannot see real client addresses.
+// Opt-in, mirroring the worker's Tsak:Http:TrustedProxies posture.
 var trustProxyHeaders = builder.Configuration.GetValue("Tsak:Web:TrustProxyHeaders", false);
 if (trustProxyHeaders)
 {
@@ -69,8 +69,8 @@ builder.Services
         options.AccessDeniedPath = "/denied";
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
         options.SlidingExpiration = true;
-        // A deleted or demoted user must not ride an 8-hour sliding cookie (review 2026-09-02,
-        // В14): re-resolve the account every 5 minutes; reject the principal when it is gone or
+        // A deleted or demoted user must not ride an 8-hour sliding cookie:
+        // re-resolve the account every 5 minutes; reject the principal when it is gone or
         // its role changed. Blazor circuits are covered by the revalidating state provider below.
         options.Events = new CookieAuthenticationEvents
         {
@@ -101,7 +101,7 @@ builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSe
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
-// Circuit-side session revalidation (review 2026-09-02, В14) — pairs with the cookie's
+// Circuit-side session revalidation — pairs with the cookie's
 // OnValidatePrincipal: a live circuit fixes its auth state at connect time and must be re-checked.
 builder.Services.AddScoped<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider,
     DashboardRevalidatingAuthenticationStateProvider>();
@@ -144,7 +144,7 @@ app.MapPost("/auth/login", async (
     var password = form["password"].ToString();
     var returnUrl = form["returnUrl"].ToString();
 
-    // Two throttle dimensions (review 2026-09-02, В15). Keying on the username alone let a remote
+    // Two throttle dimensions. Keying on the username alone let a remote
     // attacker lock the real administrator out with ~5 wrong passwords a minute, from anywhere;
     // (username, client IP) confines a lockout to the attacker's own address. The coarser IP-only
     // bucket (4x budget) slows password spraying across many usernames from one source. Behind a
@@ -199,7 +199,7 @@ app.MapPost("/auth/logout", async (HttpContext http, IAntiforgery antiforgery) =
 app.MapGet("/api/proxy/{nodeId}/logs/download/{filename}", async (
     string nodeId, string filename,
     INodeClientProvider nodeProvider,
-    CancellationToken ct) => // bound to HttpContext.RequestAborted — a cancelled download aborts the fetch (4.9)
+    CancellationToken ct) => // bound to HttpContext.RequestAborted — a cancelled download aborts the fetch
 {
     // Reject anything that is not a plain file name (path traversal, nested paths).
     if (!DashboardAuth.IsSafeLogFileName(filename))
@@ -221,10 +221,10 @@ app.MapGet("/api/proxy/{nodeId}/logs/download/{filename}", async (
     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
     {
         // The download client's own (longer) timeout elapsed — not a browser disconnect (which sets `ct`
-        // and is handled by ASP.NET as a client abort). Return a clean 504 instead of an unhandled 500 (4.9).
+        // and is handled by ASP.NET as a client abort). Return a clean 504 instead of an unhandled 500.
         return Results.StatusCode(504);
     }
-}).RequireAuthorization("Admin"); // review item 2.8: full log files are admin-only (exfil risk)
+}).RequireAuthorization("Admin"); // full log files are admin-only (exfil risk)
 
 app.MapRazorComponents<redb.Tsak.Web.Components.App>()
     .AddInteractiveServerRenderMode();
@@ -236,9 +236,9 @@ app.Lifetime.ApplicationStarted.Register(() =>
     var urls = app.Urls.Count > 0
         ? string.Join(", ", app.Urls)
         : "(configured via ASPNETCORE_URLS / launch profile / Kestrel config)";
-    var tsakNode = app.Configuration["Tsak:Web:StandaloneUrl"] ?? "http://localhost:9090";
+    var targets = DashboardTargets.Describe(app.Services.GetRequiredService<INodeClientProvider>());
     app.Logger.LogInformation(
-        "Tsak dashboard listening on {Urls}; proxying to Tsak management API at {Node}", urls, tsakNode);
+        "Tsak dashboard listening on {Urls}; proxying to Tsak management API at {Nodes}", urls, targets);
 });
 
 app.Run();

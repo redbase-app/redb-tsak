@@ -88,7 +88,10 @@ public class SystemContextBuilder
         // plane on 0.0.0.0/an external address is now an explicit choice, not the default.
         var host = _configuration.GetValue("Tsak:Api:Host", "127.0.0.1");
         var port = _configuration.GetValue("Tsak:Api:Port", 9090);
-        var authEnabled = _configuration.GetValue("Tsak:Auth:Enabled", false);
+        // A bootstrap key turns authentication on by itself; its length and the reserved id are checked here,
+        // before anything listens, so a bad value stops the API context with a message that names the setting.
+        var bootstrapKeyRecord = AuthBootstrap.Record(_configuration);
+        var authEnabled = AuthBootstrap.AuthEnabled(_configuration);
 
         // Auth-exempt patterns (config: Tsak:Api:AuthExempt). Default: K8s health probes.
         // Patterns ending in '*' use prefix match; otherwise exact (case-insensitive) match.
@@ -108,6 +111,22 @@ public class SystemContextBuilder
             "Tsak ports — management API: http://{Host}:{Port} (auth={Auth}); echo: http://{Host}:{Port}{Echo} "
             + "(AutoStart=false); Prometheus: {Prom}",
             host, port, authEnabled, host, port, echoPathSummary, promSummary);
+
+        if (bootstrapKeyRecord is not null)
+        {
+            _logger.LogInformation(
+                "API authentication is on: bootstrap admin key from {Setting} (id={Id})",
+                AuthBootstrap.KeyName, AuthBootstrap.RecordId);
+            if (AuthBootstrap.OverridesExplicitDisable(_configuration))
+                _logger.LogWarning(
+                    "Tsak:Auth:Enabled=false is ignored: {Setting} is set, and a configured key turns authentication on. "
+                    + "Remove the key to run the API without authentication.", AuthBootstrap.KeyName);
+            if (AuthBootstrap.SecretIsDerived(_configuration))
+                _logger.LogInformation(
+                    "Tsak:Auth:Secret is not set: the secret of the key hashes is derived from {Setting}. Changing the "
+                    + "bootstrap key then also invalidates the keys issued through the API; set Tsak:Auth:Secret to keep them.",
+                    AuthBootstrap.KeyName);
+        }
 
         // Loud warning: management plane exposed off-loopback with no auth = full unauthenticated admin.
         var isLoopback = string.Equals(host, "127.0.0.1", StringComparison.Ordinal)
@@ -162,7 +181,7 @@ public class SystemContextBuilder
             routeContext.AddService(typeof(ApiKeyService), apiKeyService);
         }
 
-        // 5a. Per-IP brute-force throttle on the ACTUAL authentication surface (review item 4.5).
+        // 5a. Per-IP brute-force throttle on the ACTUAL authentication surface.
         // Every non-exempt API request carries a key, so key-guessing can be attempted against ANY
         // endpoint — not just /api/auth/*. The previous gate was path-limited AND counted every request
         // (so it could not be applied surface-wide without throttling legitimate authenticated traffic).
@@ -250,7 +269,7 @@ public class SystemContextBuilder
 
                 if (!exchange.IsStopped && apiKeyService is not null && !IsAuthExempt(exchange, exemptPatterns))
                 {
-                    // Per-IP brute-force lockout on the whole auth surface (4.5). The key here is the
+                    // Per-IP brute-force lockout on the whole auth surface. The key here is the
                     // AuthorizeProcessor carries NO required roles, so a stopped exchange means the KEY
                     // was missing/invalid (401) — the brute-force signal — never a role denial (403,
                     // enforced separately below). So only genuine key-auth failures feed the throttle,
@@ -326,8 +345,8 @@ public class SystemContextBuilder
             var scrapeUrl = $"http://localhost:{metricsPort}/metrics";
             var metricsUri = $"http:{host}:{port}/metrics?host={host}&port={port}&inOut=true";
 
-            // Optional auth for /metrics (review item 4.6). Off by default: /metrics rides the Api port,
-            // which now binds loopback by default (2.1), and Prometheus scrapers usually don't send a
+            // Optional auth for /metrics. Off by default: /metrics rides the Api port,
+            // which now binds loopback by default, and Prometheus scrapers usually don't send a
             // key. Operators who expose the Api port externally can require a valid API key by setting
             // Tsak:Metrics:Prometheus:RequireAuth=true.
             var metricsAuth = _configuration.GetValue("Tsak:Metrics:Prometheus:RequireAuth", false)
@@ -527,7 +546,7 @@ public class SystemContextBuilder
     }
 
     /// <summary>
-    /// Resolves the client IP used to key the per-IP auth throttle (review item 4.5). The address is
+    /// Resolves the client IP used to key the per-IP auth throttle. The address is
     /// <c>redbHttp.RemoteAddress</c>: the socket peer, or, when <c>Tsak:Http:TrustedProxies</c> is set, the
     /// client the shared Kestrel host already resolved from <c>X-Forwarded-For</c> against that list
     /// (any chain length, unparseable hop stops the walk, untrusted peer ignored). That resolution is the
@@ -699,16 +718,16 @@ public class SystemContextBuilder
 
     private ApiKeyService CreateApiKeyService()
     {
-        var secret = _configuration["Tsak:Auth:Secret"];
-        if (string.IsNullOrWhiteSpace(secret))
-            throw new InvalidOperationException(
-                "Tsak:Auth:Secret must be configured when auth is enabled. Minimum 16 characters.");
+        var secret = AuthBootstrap.Secret(_configuration)
+            ?? throw new InvalidOperationException(
+                "Tsak:Auth:Secret must be configured when auth is enabled. Minimum 16 characters. "
+                + $"(Or set {AuthBootstrap.KeyName}: the worker then needs no other auth setting.)");
 
         var store = _serviceProvider.GetService<IApiKeyStore>() ?? new ConfigApiKeyStore(_configuration);
         var userProvider = _serviceProvider.GetService<redb.Core.Providers.IUserProvider>();
-        var svc = new ApiKeyService(store, System.Text.Encoding.UTF8.GetBytes(secret), userProvider);
+        var svc = new ApiKeyService(store, secret, userProvider);
 
-        // Revocation-sensitivity knobs (review item 2.7). CacheTtl is the full lifetime; the shorter
+        // Revocation-sensitivity knobs. CacheTtl is the full lifetime; the shorter
         // RevocationCheckInterval bounds how long a key revoked on another node stays accepted here.
         var cacheTtl = _configuration.GetValue("Tsak:Auth:CacheTtlSeconds", 300);
         var revoCheck = _configuration.GetValue("Tsak:Auth:RevocationCheckSeconds", 30);

@@ -49,23 +49,29 @@ start, which would defeat the point. The consequences, all deliberate:
 
 | As shipped | Means | Before it faces anyone else |
 |---|---|---|
-| `Tsak:Auth:Enabled=false` | The management API on `9090` answers **without a key**: stop contexts, upload modules, issue keys, dump config. The node logs a `SECURITY:` warning at every start saying exactly this. | Set `Tsak__Auth__Enabled=true` **and** your own `Tsak__Auth__Secret`, then add a key (see "The first API key" in §4). |
+| `Tsak:Auth:Enabled=false` | The management API on `9090` answers **without a key**: stop contexts, upload modules, issue keys, dump config. The node logs a `SECURITY:` warning at every start saying exactly this. | Set `Tsak__Auth__BootstrapKey` to a key of your own, 16 characters or more: that one variable turns authentication on and makes the value an administrator key (see "The first API key" in §4). |
 | `Tsak:Api:Host=0.0.0.0` | The API listens on every interface of the container — it has to, or a published port would reach nothing. Outside a container the code default is loopback (`127.0.0.1`). | Publish the port only where it belongs: `-p 127.0.0.1:9090:9090`, a private network, or behind a proxy that terminates TLS (§5). |
 | Dashboard login `admin` / `admin` | Anyone reaching `8085` administers the node. | `Tsak__Web__AdminLogin` / `Tsak__Web__AdminPassword`. |
 | SQLite at `/app/redb.db` | State lives inside the container and goes away with it. | Mount it: `-v tsak-data:/app` keeps the store and the logs, or point `ConnectionStrings__Sqlite` at a path you mount (`Data Source=/data/redb.db` with `-v tsak-data:/data`). |
 
 ```bash
 # The same quick start, but reachable only from this machine and with a key required.
+KEY="$(openssl rand -hex 32)"   # keep it: this is the administrator key of the API
 docker run --rm -p 127.0.0.1:9090:9090 -p 127.0.0.1:8085:8085 \
-  -e Tsak__Auth__Enabled=true \
-  -e Tsak__Auth__Secret="$(openssl rand -hex 32)" \
+  -e Tsak__Auth__BootstrapKey="$KEY" \
   -e Tsak__Web__AdminPassword="$(openssl rand -hex 16)" \
   -v tsak-data:/app \
   ghcr.io/redbase-app/redb-tsak-stack:<version>
+
+curl -H "X-Api-Key: $KEY" http://127.0.0.1:9090/api/system/health   # 200; without the header: 401
 ```
 
-With authentication on, the dashboard needs a key of its own: see "The first API key" in §4 — the CLI cannot
-issue it, because `tsak auth create` is a client of the API that key unlocks.
+`Tsak__Auth__BootstrapKey` is the only auth setting here. The worker turns authentication on with it, and the
+dashboard of the stack image, which runs from the same environment, presents the same key: a standalone dashboard
+with no `Tsak:Web:Nodes` calls the worker at `Tsak:Web:StandaloneUrl` with `Tsak:Auth:BootstrapKey` of its own
+configuration. With the dashboard in a container of its own (`redb-tsak-web`), give it the variable too, or list
+the worker in `Tsak:Web:Nodes` with its `ApiKey` (§5); a listed node gets only its own `ApiKey`. Further keys,
+with narrower roles, are issued with `tsak auth create` or `POST /api/auth/keys` using this one.
 
 ### Container health
 
@@ -152,15 +158,37 @@ Tsak:Cluster:Enabled   ->  Tsak__Cluster__Enabled
 ### `Tsak:Auth` — management-API authentication
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `Enabled` | `false` in code, **`false` in the image** | Require an API key on management endpoints (metrics/echo stay exempt). The image ships it off on purpose — see §2. Turn it on together with `Secret`: with authentication on and no secret the worker refuses to start. |
-| `Secret` | *(stripped in image)* | HMAC secret of the API keys — the key that `KeyHash` is computed with. **Set in prod.** |
+| `Enabled` | `false` in code, **`false` in the image** | Require an API key on management endpoints (metrics/echo stay exempt). The image ships it off on purpose — see §2. Turn it on with `BootstrapKey`, or together with `Secret`: with authentication on and neither of them the worker refuses to start. |
+| `BootstrapKey` | — | An API key in plain text, 16 characters or more. Setting it turns authentication on (it wins over `Enabled=false`, with a warning in the log) and makes the value an administrator key with the id `bootstrap`; the worker computes the hash itself. See below. |
+| `Secret` | *(stripped in image)* | HMAC secret of the API keys — the key that `KeyHash` is computed with. Without it and with `BootstrapKey` set, the secret is derived from the bootstrap key. **Set in prod.** |
 | `Keys[]` | `svc-web-dashboard` | Service keys: `Id`, `KeyHash`, `Name`, `Roles`, `UserId`. The Web dashboard presents `Tsak:Web:ServiceApiKey`; its hash must match a key here. See below — this is where the **first** key comes from. |
 
 #### The first API key
 
-`tsak auth create` talks to the worker's API and therefore needs a key already: the first one can only come
-from `Tsak:Auth:Keys`. Pick any random string as the key, store its hash here, and hand the key itself to
-whoever calls the API (`Tsak:Web:ServiceApiKey` for the dashboard).
+`tsak auth create` talks to the worker's API and therefore needs a key already: the first one comes from the
+configuration, in one of two ways.
+
+**One variable: `Tsak:Auth:BootstrapKey`.** Put the key itself there (`Tsak__Auth__BootstrapKey`, 16 characters
+or more, from a secret store rather than a file in the repository). The worker turns authentication on, computes
+the hash and keeps an administrator key with the id `bootstrap`; nothing else has to be set. What follows from it:
+
+- The record follows the setting at every start. A new value replaces the old key; with a redb store, removing
+  the setting **revokes** the stored `bootstrap` key (a warning in the log says so), and setting it again restores
+  it. Revoking the `bootstrap` key through the API lasts until the next start for the same reason: to retire the
+  key, remove the setting. Removing the setting does not turn authentication off by itself when `Tsak:Auth:Enabled=true` is set.
+- Without `Tsak:Auth:Secret` the secret of the key hashes is derived from the bootstrap key. Changing the
+  bootstrap key then invalidates **every key issued through the API** as well, since their hashes were computed
+  with the old secret; the worker says this in the log at start. Set your own `Tsak:Auth:Secret` once you issue
+  keys you want to outlive a rotation of the bootstrap key. Setting `Secret` later is such a rotation too.
+- In a cluster give every node the same value: the nodes share one key store, and a node started without the
+  setting revokes the key for all of them.
+- The id `bootstrap` is reserved while the setting is present: an entry of `Tsak:Auth:Keys` with that id, or a
+  key shorter than 16 characters, stops the management API at start with a message naming the setting.
+- The value is masked in `GET /api/system/config` and never written to the log.
+
+**A list of hashes: `Tsak:Auth:Keys`.** Pick any random string as the key, store its hash in the list, and hand
+the key itself to whoever calls the API (`Tsak:Web:Nodes[].ApiKey` or `Tsak:Web:ServiceApiKey` for the
+dashboard). This way needs `Tsak:Auth:Enabled=true` and `Tsak:Auth:Secret`.
 
 `KeyHash` is **HMAC-SHA256 of the key, keyed with `Tsak:Auth:Secret`**, as 64 hexadecimal characters:
 
@@ -239,7 +267,8 @@ The dashboard (Web / Stack) is a **Blazor Server** app on port `8085`.
 | Secret | Key | Default in image | Change in prod? |
 |--------|-----|------------------|-----------------|
 | Dashboard login | `Tsak:Web:AdminLogin` / `Tsak:Web:AdminPassword` | `admin` / `admin` | **Yes** |
-| Management-API auth secret | `Tsak:Auth:Secret` | *(stripped — empty)* | set if `Auth:Enabled=true` |
+| Management-API auth secret | Management-API bootstrap key | `Tsak:Auth:BootstrapKey` | *(not set)* | **Yes**: setting it turns authentication on |
+| Management-API auth secret | `Tsak:Auth:Secret` | *(stripped — empty)* | set if `Auth:Enabled=true` without a bootstrap key, or to keep issued keys across a change of the bootstrap key |
 | Web→worker service key | `Tsak:Web:ServiceApiKey` | *(stripped)* | set when Web and Worker are separate |
 
 ```bash
@@ -255,7 +284,7 @@ docker run -p 8085:8085 \
 |-----|---------|---------|
 | `Tsak:Web:AdminLogin` / `AdminPassword` | `admin` / `admin` | Dashboard login. **Change in prod.** |
 | `Tsak:Web:Mode` | `standalone` | How the dashboard finds workers: `standalone` (fixed list) or `cluster` (auto-discover via the redb store). |
-| `Tsak:Web:Nodes[]` | — | **standalone mode:** explicit worker list — each `{ Id, Url, ApiKey }`. `ApiKey` must match a worker `Tsak:Auth:Keys` entry. |
+| `Tsak:Web:Nodes[]` | — | **standalone mode:** explicit worker list — each `{ Id, Url, ApiKey }`. `ApiKey` is a key the worker accepts: its `Tsak:Auth:BootstrapKey`, a key it issued, or one whose hash is in its `Tsak:Auth:Keys`. |
 | `Tsak:Web:ServiceApiKey` | *(stripped)* | **cluster mode:** the key the dashboard uses to call workers' management API (worker validates its SHA-256 against `Tsak:Auth:Keys`). |
 | `Kestrel:Endpoints:Http:Url` | `:8085` (in image) | Dashboard bind URL (the image already binds `:8085`). |
 | `Kestrel:Endpoints:Https:Url` | — | Optional HTTPS bind (provide a cert). |

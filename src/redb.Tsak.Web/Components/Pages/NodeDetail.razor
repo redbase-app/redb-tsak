@@ -487,7 +487,7 @@ else
 
             case "Logs":
                 @* Operator tier, matching the worker's LogsController and the Logs page: log
-                   bodies may carry payload fragments (review 2026-09-02, В13). *@
+                   bodies may carry payload fragments. *@
                 <AuthorizedView OperatorOnly="true">
                 <div style="max-height: 60vh; overflow-y: auto;">
                     <TsakGrid Items="_logs" T="LogEntry">
@@ -597,7 +597,7 @@ else
     // Polling
     private PeriodicTimer? _timer;
     private CancellationTokenSource? _cts;
-    // Component-scoped token: API calls abort when the component is disposed (navigated away) (4.9).
+    // Component-scoped token: API calls abort when the component is disposed (navigated away).
     // Guard the disposed state — reading _cts.Token after Dispose throws ObjectDisposedException; a call
     // that started before Dispose already holds the (now-cancelled) token, so returning None here is safe.
     private CancellationToken Ct
@@ -610,7 +610,7 @@ else
         SyncTab();
         _monMinutes = QueryState.OneOf(RangeQuery, MonRanges, 60);
         // _cts BEFORE the (possibly slow) initial load: a component disposed mid-load used to
-        // start an unstoppable orphan poll loop afterwards (review 2026-09-02, С19).
+        // start an unstoppable orphan poll loop afterwards.
         _cts = new CancellationTokenSource();
         await LoadAll();
         if (!_cts.IsCancellationRequested)
@@ -663,7 +663,7 @@ else
                 catch (Exception ex)
                 {
                     // One transient failure (node timeout, DB blip, JS disconnect) must not kill
-                    // auto-refresh for the rest of the circuit (review 2026-09-02, С18).
+                    // auto-refresh for the rest of the circuit.
                     Log.LogDebug(ex, "[NodeDetail] poll tick failed; retrying next tick");
                 }
             }
@@ -677,7 +677,7 @@ else
 
         var topology = await NodeProvider.LoadTopologyAsync(forceRefresh: true);
         _node = topology.Nodes.FirstOrDefault(n => n.NodeId == NodeId);
-        // Leadership is per group (review 2026-09-02, С14) — judge by THIS node's group.
+        // Leadership is per group — judge by THIS node's group.
         _isLeader = _node is not null
             && topology.Leaders.TryGetValue(_node.GroupName, out var groupLeader)
             && groupLeader.NodeId == NodeId;
@@ -793,7 +793,7 @@ else
     {
         try
         {
-            // Control client (review 2026-09-02, С12): a context stop/restart drains longer than
+            // Control client: a context stop/restart drains longer than
             // the 5s polling timeout — a false client-side timeout made operators retry an
             // operation that had already succeeded server-side.
             var client = NodeProvider.GetControlClient(NodeId)

@@ -128,7 +128,7 @@ public sealed class AdminAuditFilter : IControllerActionFilter
             var name = paramInfos[i].Name ?? $"arg{i}";
             // A raw byte[] argument (module upload: up to the 100 MB cap) must not be base64-inlined
             // into the audit payload — it was the one unbounded field and ballooned the audit store
-            // by ~1.3x the package size per upload (review 2026-09-02, С25).
+            // by ~1.3x the package size per upload.
             dict[name] = arguments[i] is byte[] bytes ? $"byte[{bytes.Length}]" : arguments[i];
         }
 
@@ -148,7 +148,7 @@ public sealed class AdminAuditFilter : IControllerActionFilter
     /// <see cref="AuditSensitiveAttribute"/> with the literal string <c>"***"</c>. As
     /// defense-in-depth a property whose NAME says it is a secret (password/secret/token/keyhash)
     /// is masked even without the attribute — a future DTO that forgets the mark must not leak
-    /// credentials into the trail (review 2026-09-02, К2).
+    /// credentials into the trail.
     /// </summary>
     private static void ApplySensitiveModifier(JsonTypeInfo typeInfo)
     {

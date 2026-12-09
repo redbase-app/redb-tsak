@@ -6,8 +6,7 @@ namespace redb.Tsak.Core.Monitoring;
 /// <summary>
 /// Shared flag recording whether the <c>_system</c> control-plane context (REST/management API) started
 /// successfully. If it failed, the host keeps running the business contexts, but the node is NOT fully
-/// operational — this must be reflected in readiness rather than silently reported healthy
-/// (review item 4.1).
+/// operational — this must be reflected in readiness rather than silently reported healthy.
 /// </summary>
 public sealed class ControlPlaneHealth
 {

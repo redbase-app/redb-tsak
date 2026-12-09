@@ -4,13 +4,20 @@ namespace redb.Tsak.Core.Monitoring;
 
 /// <summary>
 /// Props class of the per-node metrics snapshots stored in redb.
-/// Each node writes its snapshot periodically (ClusterReportIntervalSeconds).
-/// Used for cluster-wide metrics aggregation.
+/// Each cluster node overwrites its one record periodically (<c>Tsak:Metrics:ClusterReportIntervalSeconds</c>).
+/// Used for the metrics of all nodes of a cluster group.
 /// </summary>
 [RedbScheme("_tsak_metrics")]
 public class TsakMetricsSnapshotProps
 {
     public string NodeId { get; set; } = string.Empty;
+
+    /// <summary>The cluster of the node. With <see cref="GroupName"/> and <see cref="NodeId"/> it identifies the record.</summary>
+    public string ClusterName { get; set; } = string.Empty;
+
+    /// <summary>The cluster group of the node.</summary>
+    public string GroupName { get; set; } = string.Empty;
+
     public DateTimeOffset CollectedAt { get; set; }
 
     // CPU

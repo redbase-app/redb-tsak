@@ -24,7 +24,7 @@ public sealed class HotReloadService : IDisposable
     private readonly bool _collectible;
     private readonly ModuleContextMonitor _contextMonitor;
 
-    // Idempotent disposal + coordination with an in-progress scan (review item 4.12): Dispose unloads
+    // Idempotent disposal + coordination with an in-progress scan: Dispose unloads
     // ALCs, so a scan running concurrently must finish first (the gate) and a scan starting after
     // disposal must bail (_disposed).
     private int _disposed;
@@ -50,7 +50,7 @@ public sealed class HotReloadService : IDisposable
     private readonly ConcurrentDictionary<string, int> _pendingRemovals = new(StringComparer.OrdinalIgnoreCase);
 
     // .tpkg path → (size, mtime, consecutive-stable-scan count) — copy-stability debounce for additions
-    // so a half-written package is not opened mid-copy (review item 4.11).
+    // so a half-written package is not opened mid-copy.
     private readonly ConcurrentDictionary<string, (long Size, DateTime Mtime, int Streak)> _additionStability = new(StringComparer.OrdinalIgnoreCase);
 
     // config file path → last known write time (tracks context.json and {Module}.config.json changes)
@@ -63,7 +63,7 @@ public sealed class HotReloadService : IDisposable
     private readonly ConcurrentDictionary<string, ModulePackage> _packageInstances = new(StringComparer.OrdinalIgnoreCase);
 
     // bare-DLL full path → REAL module name (InitRoute namespace) — a file whose basename differs
-    // from its module name must still be tracked/removed under the real name (review С24).
+    // from its module name must still be tracked/removed under the real name.
     private readonly ConcurrentDictionary<string, string> _bareDllNames = new(StringComparer.OrdinalIgnoreCase);
 
     public HotReloadService(
@@ -88,7 +88,7 @@ public sealed class HotReloadService : IDisposable
 
         // Load-boundary signature enforcement — one shared gate for every path that loads module
         // code (startup discovery included), so the public key, not filesystem access, is the
-        // trust anchor (review 2026-09-02, К3). The optional parameter keeps plain unit-test
+        // trust anchor. The optional parameter keeps plain unit-test
         // construction working; DI always provides the gate.
         _loadGate = loadGate ?? new Modules.ModuleLoadGate(configuration,
             Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance.CreateLogger<Modules.ModuleLoadGate>());
@@ -119,7 +119,7 @@ public sealed class HotReloadService : IDisposable
     /// Staged validation: opens the package (from the caller's VERIFIED bytes) in a throwaway
     /// collectible ALC and checks it loads and discovers at least one module — companion DLLs stay
     /// inside that throwaway ALC (<c>isolatedCompanions</c>), so a rejected package leaks nothing
-    /// into the process-wide tracker (review 2026-09-02, С23). The throwaway ALC is unloaded
+    /// into the process-wide tracker. The throwaway ALC is unloaded
     /// afterwards. Returns false (with a reason) when the package is unopenable or module-less.
     /// </summary>
     internal bool ValidatePackageLoads(byte[] packageBytes, string tpkgPath, out string error)
@@ -137,7 +137,7 @@ public sealed class HotReloadService : IDisposable
                 return false;
             }
 
-            // Third convention (Route-XML Ф5.2): XML artifacts count as a module, so an XML-only
+            // Third convention: XML artifacts count as a module, so an XML-only
             // package (no entry points) passes. Well-formedness is the cheap staged check that
             // needs no RouteContext — a truncated or hand-broken artifact is refused here, before
             // the live version is torn down; schema/compile errors stay load-time module-isolated
@@ -209,7 +209,7 @@ public sealed class HotReloadService : IDisposable
             return 0;
 
         // Serialize scans and coordinate with Dispose: a scan holds the gate for its whole run, so
-        // Dispose (which also takes the gate) can never unload an ALC out from under a live scan (4.12).
+        // Dispose (which also takes the gate) can never unload an ALC out from under a live scan.
         await _scanGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -232,7 +232,7 @@ public sealed class HotReloadService : IDisposable
         // Shared-layer change: shared assemblies live in the non-collectible Default ALC and
         // CANNOT be swapped in-process — the old "reload + restart all contexts" re-served the
         // already-tracked instances, draining and rebuilding every context on the SAME old bytes
-        // while the log claimed a completed reload (review 2026-09-02, С22). Report once per
+        // while the log claimed a completed reload. Report once per
         // change and require a process restart; no pointless context churn.
         if (_options.RestartContextsOnSharedChange && _sharedLoader.DetectChanges())
         {
@@ -254,7 +254,7 @@ public sealed class HotReloadService : IDisposable
 
             foreach (var dll in Directory.GetFiles(path, "*.dll"))
             {
-                // Trust gate (review 2026-09-02, К3): with signature enforcement on, a bare DLL
+                // Trust gate: with signature enforcement on, a bare DLL
                 // cannot carry a signature — hot-reload must not load what discovery refuses.
                 if (!_loadGate.AllowBareDll(dll))
                     continue;
@@ -264,7 +264,7 @@ public sealed class HotReloadService : IDisposable
                     var newVersion = GetAssemblyVersion(dll);
                     // The REAL module name (InitRoute namespace) can differ from the file basename;
                     // keying trackers by basename made removal unregister the wrong key while
-                    // unloading the live ALC — a ghost module (review 2026-09-02, С24). Once a DLL
+                    // unloading the live ALC — a ghost module. Once a DLL
                     // has been discovered, address it by its real name.
                     var moduleName = _bareDllNames.TryGetValue(Path.GetFullPath(dll), out var knownName)
                         ? knownName
@@ -300,7 +300,7 @@ public sealed class HotReloadService : IDisposable
                         else
                         {
                             // Potential new module — load into its OWN isolated ALC only. Do NOT also
-                            // byte-load it into the Default ALC (review item 3.7b): that produced a
+                            // byte-load it into the Default ALC: that produced a
                             // second, distinct copy of the module's types in Default while the module
                             // actually runs as the ALC copy — a type-identity split-brain and a leak.
                             // A module's own assembly is not a shared dependency; cross-module shared
@@ -335,7 +335,7 @@ public sealed class HotReloadService : IDisposable
                                 {
                                     // Registered at startup under its REAL name (≠ basename) —
                                     // adopt tracking under that name instead of registering a
-                                    // duplicate second copy (review 2026-09-02, С24).
+                                    // duplicate second copy.
                                     newAlc.TryUnload();
                                     _loadedModules.TryAdd(newModule.ModuleName, new LoadedModuleInfo(null, dll, newVersion));
                                 }
@@ -418,18 +418,18 @@ public sealed class HotReloadService : IDisposable
                     var tpkgInfo = new FileInfo(tpkg);
                     var lastWrite = tpkgInfo.LastWriteTimeUtc;
 
-                    // Skip if unchanged since the last SUCCESSFUL process (4.11).
+                    // Skip if unchanged since the last SUCCESSFUL process.
                     if (_ignoredDlls.TryGetValue(tpkg, out var trackedWrite) && lastWrite <= trackedWrite)
                     {
                         _additionStability.TryRemove(tpkg, out _);
                         continue;
                     }
 
-                    // Copy-stability debounce (4.11): never read a half-written ZIP.
+                    // Copy-stability debounce: never read a half-written ZIP.
                     if (!IsPackageStableForLoad(tpkg, tpkgInfo.Length, lastWrite))
                         continue;
 
-                    // Load-boundary trust gate (review 2026-09-02, К3): the verified bytes are the loaded bytes.
+                    // Load-boundary trust gate: the verified bytes are the loaded bytes.
                     var verifiedBytes = _loadGate.ReadVerifiedTpkg(tpkg);
                     if (verifiedBytes is null)
                         continue;
@@ -611,9 +611,9 @@ public sealed class HotReloadService : IDisposable
             reloaded++;
         }
 
-        // Third convention (Route-XML Ф5.2): XML artifacts from the manifest — the same block the startup
+        // Third convention: XML artifacts from the manifest — the same block the startup
         // discovery runs. Without it an XML-only package dropped into a RUNNING worker was opened, found
-        // module-less, disposed and ignored (такт 5 E2E find).
+        // module-less, disposed and ignored.
         if (package.Manifest.Artifacts.Count > 0)
         {
             var sourceDir = Path.GetDirectoryName(Path.GetFullPath(tpkg));
@@ -648,7 +648,7 @@ public sealed class HotReloadService : IDisposable
             package.Dispose();
         }
 
-        // Opened & verified successfully — NOW record the tracked time (4.11), so an earlier mid-copy
+        // Opened & verified successfully — NOW record the tracked time, so an earlier mid-copy
         // failure did not permanently skip this package. (A package with no modules still opened cleanly
         // and should not be re-opened every scan.)
         _ignoredDlls[tpkg] = lastWrite;
@@ -657,7 +657,7 @@ public sealed class HotReloadService : IDisposable
     }
 
     /// <summary>
-    /// Copy-stability debounce for a newly-seen / changed <c>.tpkg</c> (review item 4.11): returns true
+    /// Copy-stability debounce for a newly-seen / changed <c>.tpkg</c>: returns true
     /// only once the file's size and last-write time have held steady for
     /// <see cref="HotReloadOptions.AdditionStabilityScans"/> consecutive scans, so a half-written package
     /// is never opened mid-copy. Any change to size or mtime resets the streak.
@@ -745,7 +745,7 @@ public sealed class HotReloadService : IDisposable
         return reloaded;
     }
 
-    // RestartAllContextsForSharedChangeAsync was removed 2026-09-02 (review С22): shared DLLs
+    // RestartAllContextsForSharedChangeAsync was removed 2026-09-02: shared DLLs
     // load into the non-unloadable Default ALC, so its "reload" re-served the already-tracked
     // old instances and the context churn rebuilt everything on the same bytes. A shared change
     // is now reported once as critical and requires a process restart (see the scan loop).
@@ -776,7 +776,7 @@ public sealed class HotReloadService : IDisposable
                 _ignoredDlls.TryRemove(ignored, out _);
         }
 
-        // Clean stale copy-stability entries for packages that vanished mid-settle (4.11)
+        // Clean stale copy-stability entries for packages that vanished mid-settle
         foreach (var pending in _additionStability.Keys.ToArray())
         {
             if (!existingFiles.Contains(Path.GetFullPath(pending)))
@@ -921,7 +921,7 @@ public sealed class HotReloadService : IDisposable
         CancellationToken ct = default)
     {
         // Path-based entry (external callers): route through the trust gate so the verified
-        // bytes are also the loaded bytes (review 2026-09-02, К3).
+        // bytes are also the loaded bytes.
         var verified = _loadGate.ReadVerifiedTpkg(tpkgPath);
         if (verified is null)
         {
@@ -1016,7 +1016,7 @@ public sealed class HotReloadService : IDisposable
             }
         }
 
-        // Third convention (Route-XML Ф5.2): XML artifacts — same silent-replace flow, so a redrop
+        // Third convention: XML artifacts — same silent-replace flow, so a redrop
         // of an XML-only package swaps its routes through the batch recreation below.
         if (package.Manifest.Artifacts.Count > 0)
         {
@@ -1090,7 +1090,7 @@ public sealed class HotReloadService : IDisposable
         oldPackage?.Dispose();
 
         // Update package tracking. Record the tracked write-time only now, after a successful reload
-        // (4.11) — the scan loop no longer records it eagerly, so a failed reload (validation/open
+        // — the scan loop no longer records it eagerly, so a failed reload (validation/open
         // returned 0 above) is retried on the next scan instead of being permanently skipped.
         _packageModules[tpkgPath] = newModuleNames;
         _packageInstances[tpkgPath] = package;
@@ -1210,7 +1210,7 @@ public sealed class HotReloadService : IDisposable
         ModuleAssemblyLoadContext? newAlc = null;
         // Once we unregister the old module the registry is on the swap-in-progress state; ANY later
         // failure must roll back to the old version, not leave the registry pointing at a broken new
-        // module (review item 3.2).
+        // module.
         var registryMutated = false;
 
         try
@@ -1312,7 +1312,7 @@ public sealed class HotReloadService : IDisposable
             //    tracked). Publishing it would Assembly.Load a second, non-unloadable copy into the
             //    Default ALC (a leak no module context count would show) and risk a type-identity
             //    split-brain; cross-module shared types must flow through the shared/companion layer,
-            //    which IS tracked. (Review item F-7.)
+            //    which IS tracked.
             _loadedModules[moduleName] = new LoadedModuleInfo(newAlc, newDllPath, newVersion);
 
             _logger.LogInformation("Hot-swapped {Module} to version {Version}", moduleName, newVersion);
@@ -1346,7 +1346,7 @@ public sealed class HotReloadService : IDisposable
     /// <paramref name="overwrittenPath"/> — the path the FAILED new version was loaded from
     /// (passed by HotSwapAsync): when it equals the previous version's path, the update was
     /// in-place and the file on disk now holds the broken bytes — reloading it would be a fake
-    /// rollback (review 2026-09-02, С21).
+    /// rollback.
     /// Returns true if rollback succeeded.
     /// </summary>
     public async Task<bool> RollbackAsync(string moduleName, CancellationToken ct = default,
@@ -1390,7 +1390,7 @@ public sealed class HotReloadService : IDisposable
                     // The previous version's code is STILL LOADED — roll back onto the live instance.
                     // Re-reading previous.DllPath is wrong for an in-place update: old and new share
                     // the path, the file now holds the bytes being rolled back FROM, and the old code
-                    // "rolled back" into the broken version in a retry loop (review 2026-09-02, С21).
+                    // "rolled back" into the broken version in a retry loop.
                     await _coordinator.ProcessModuleRemovedAsync(moduleName).ConfigureAwait(false);
                     rollbackAssembly = previous.Alc.Assemblies.First();
                 }
@@ -1415,7 +1415,7 @@ public sealed class HotReloadService : IDisposable
 
                     // Re-discover and register old version (load via ALC from bytes — no lock)
                     var rollbackAlc = new ModuleAssemblyLoadContext(Path.GetFileNameWithoutExtension(previous.DllPath), _assemblyProbePaths, _collectible);
-                    // Entry assembly stays ALC-private — NOT republished to the shared tracker (see the F-7 note
+                    // Entry assembly stays ALC-private — NOT republished to the shared tracker (see the note
                     // in HotSwapAsync step 8). Republishing would leak a duplicate copy into the Default ALC.
                     rollbackAssembly = rollbackAlc.LoadFromBytes(previous.DllPath);
                 }
@@ -1497,7 +1497,7 @@ public sealed class HotReloadService : IDisposable
                 }
             }
 
-            // Third convention (Route-XML Ф5.2): an XML route module is keyed by the manifest
+            // Third convention: an XML route module is keyed by the manifest
             // name — without this an adopted XML-only package had no _packageModules entry, so
             // its redrop took the new-package path instead of ReloadPackageAsync.
             if (package.Manifest.Artifacts.Count > 0)
@@ -1517,7 +1517,7 @@ public sealed class HotReloadService : IDisposable
 
     public void Dispose()
     {
-        // Idempotent (4.12): a second Dispose is a no-op.
+        // Idempotent: a second Dispose is a no-op.
         if (Interlocked.Exchange(ref _disposed, 1) == 1)
             return;
 

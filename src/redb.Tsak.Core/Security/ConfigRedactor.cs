@@ -29,7 +29,7 @@ public static partial class ConfigRedactor
     // host/database stay visible.
     private static readonly string[] SensitiveKeyMarkers =
     {
-        "password", "pwd", "passwd", "secret", "token", "apikey", "keyhash",
+        "password", "pwd", "passwd", "secret", "token", "apikey", "keyhash", "bootstrapkey",
         "privatekey", "credential", "authorization", "accountkey", "sastoken", "webhook",
     };
 

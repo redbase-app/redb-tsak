@@ -33,8 +33,10 @@ spec:
         prometheus.io/port: "9090"
         prometheus.io/path: "/metrics"
     spec:
-      # Tsak deregisters from the cluster and drains contexts on SIGTERM. Give it
-      # headroom: set Tsak:Shutdown:TimeoutSeconds to terminationGracePeriodSeconds - 5.
+      # Tsak deregisters from the cluster and drains its contexts on SIGTERM, one context after
+      # another, each for up to RedbRoute:ShutdownTimeout (the _system context up to 30 s). The grace
+      # period must exceed deregistration + (module contexts x ShutdownTimeout) + 30 s; here one
+      # module context with a 20 s window.
       terminationGracePeriodSeconds: 60
       containers:
         - name: worker
@@ -47,7 +49,7 @@ spec:
           env:
             # ── Cluster addressing ──
             # The endpoint other nodes and the dashboard reach THIS pod at. Without it every pod
-            # registers a hostname other pods cannot resolve (review 2026-09-02, К6).
+            # registers a hostname other pods cannot resolve.
             - name: POD_IP
               valueFrom: { fieldRef: { fieldPath: status.podIP } }
             - name: Tsak__Cluster__ApiEndpoint
@@ -59,10 +61,13 @@ spec:
             - { name: Tsak__Tracing__Otlp__Enabled,  value: "false" }
             - { name: Tsak__Tracing__Otlp__Endpoint, value: "http://jaeger-collector.observability.svc:4317" }
             - { name: Tsak__Tracing__Otlp__Protocol, value: "grpc" }
-            # ── Graceful shutdown (= terminationGracePeriodSeconds - 5) ──
-            - { name: Tsak__Shutdown__TimeoutSeconds, value: "55" }
+            # ── Graceful shutdown: drain window of each module context (TimeSpan, default 00:00:30) ──
+            - { name: RedbRoute__ShutdownTimeout, value: "00:00:20" }
             # ── Redb connection (use a Secret in real deployments) ──
-            # - name: Tsak__Redb__ConnectionString
+            # The worker reads ConnectionStrings:Postgres, ConnectionStrings:MSSql or ConnectionStrings:Sqlite,
+            # the one that matches Tsak:Redb:Provider.
+            # - { name: Tsak__Redb__Provider, value: "postgres" }
+            # - name: ConnectionStrings__Postgres
             #   valueFrom: { secretKeyRef: { name: redb-tsak-secrets, key: redb-conn } }
           startupProbe:
             httpGet: { path: /api/health/startup, port: http }

@@ -890,6 +890,30 @@ public static class Program
                 ("Heartbeat", n => n.LastHeartbeat.ToString("yyyy-MM-dd HH:mm:ss")));
         });
 
+        // tsak cluster metrics
+        var metricsCmd = new Command("metrics", "Show the latest metrics record of every node of the group");
+        Handle(metricsCmd, async ctx =>
+        {
+            using var client = CreateClient(ctx);
+            var r = CreateRenderer(ctx);
+            var result = await client.GetClusterMetricsAsync(ctx.CancellationToken);
+            if (!result.Enabled)
+            {
+                r.Error("Clustering is not enabled.");
+                ctx.ExitCode = 1;
+                return;
+            }
+            r.RenderTable(result.Nodes,
+                ("Node ID", n => n.NodeId),
+                ("CPU %", n => n.CpuProcess.ToString("0.0", CultureInfo.InvariantCulture)),
+                ("Host CPU %", n => n.CpuSystem.ToString("0.0", CultureInfo.InvariantCulture)),
+                ("Memory MB", n => n.MemoryWorkingSetMb.ToString("0", CultureInfo.InvariantCulture)),
+                ("Heap MB", n => n.MemoryGcMb.ToString("0", CultureInfo.InvariantCulture)),
+                ("Threads", n => n.ActiveThreads.ToString(CultureInfo.InvariantCulture)),
+                ("Contexts", n => $"{n.ContextsRunning}/{n.ContextCount}"),
+                ("Collected", n => n.CollectedAt.ToString("yyyy-MM-dd HH:mm:ss")));
+        });
+
         // tsak cluster rebalance [--yes]
         var rebalanceCmd = new Command("rebalance", "Trigger cluster rebalance");
         Handle(rebalanceCmd, async ctx =>
@@ -927,6 +951,7 @@ public static class Program
 
         cmd.Add(statusCmd);
         cmd.Add(nodesCmd);
+        cmd.Add(metricsCmd);
         cmd.Add(rebalanceCmd);
         cmd.Add(cordonCmd);
         cmd.Add(uncordonCmd);

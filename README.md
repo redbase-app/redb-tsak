@@ -40,7 +40,7 @@ Guides: [DEPLOYMENT.md](DEPLOYMENT.md) · [MODULE_DEPLOYMENT.md](MODULE_DEPLOYME
 |---|---|
 | **Module-based deployment** | Drop a package or a `.dll` into `modules/` — Tsak loads it, builds an `IRouteContext`, starts the routes. Update the DLL — Tsak hot-swaps it without dropping a single in-flight message in other contexts. |
 | **Three deployment modes** | `Standalone` (in-memory, no DB) · `Single-node + redb` (durable RTTI-storage state) · `Cluster` (leader election + automatic context redistribution across nodes). |
-| **Three API modes** | `Full` (REST API + management) · `Headless` (zero ports, embedded use) · `Readonly` (only `GET` endpoints — perfect for monitoring sidecars). |
+| **Two API modes** | `Full` (REST API + management) · `Headless` (`Tsak:Api:Enabled=false`: no port, embedded use). For read-only access issue a key with the `viewer` role: such a key can call `GET` endpoints only. |
 | **5-layer configuration** | Module ships defaults. DevOps overrides. Config hot-reloads. No code changes, no restarts. |
 | **Built-in observability** | Per-process metrics (CPU/RAM/threads/GC, 12h history), per-route metrics (count/error rate/latency), ring-buffer logs, OpenTelemetry traces, optional Prometheus scrape. |
 | **Watchdog** | Detects suspected and hung routes. Optionally auto-restarts them. |
@@ -223,14 +223,10 @@ redb.Tsak/
 │   ├── redb.Tsak.Web/           Blazor Server dashboard, custom design system
 │   └── redb.Tsak.Web.Pro/       Pro web extensions (auth, node providers)
 ├── tests/
-│   ├── redb.Tsak.Tests/         492 unit + HTTP integration tests
-│   └── redb.Tsak.CLI.Tests/     83 CLI command tests
-├── docs/
-│   ├── PLAN.md                  Architecture reference
-│   ├── CONFIG_GUIDE.md          5-layer configuration deep-dive
-│   ├── LT_TSAK_ANALYSIS.md      Analysis of the original lt.tsak
-│   ├── ENTERPRISE_AUDIT.md
-│   └── phases/                  Per-phase implementation notes (0..8B)
+│   ├── redb.Tsak.Tests/               Unit and HTTP integration tests (no database server)
+│   ├── redb.Tsak.Tests.Integration/   Tests against PostgreSQL and SQL Server
+│   ├── redb.Tsak.Web.Tests/           Dashboard tests
+│   └── redb.Tsak.CLI.Tests/           CLI command tests
 ├── README.md                    This file
 ├── API_GUIDE.md                 REST API: endpoint map, pipeline, auth, probes
 ├── MODULE_DEPLOYMENT.md         Module upload/rollback trust model & signing
@@ -846,6 +842,14 @@ module, including one written in XML only, names the provider and does not regis
 `Microsoft.Data.SqlClient` (SQL Server), `Microsoft.Data.Sqlite` (SQLite), as `ProviderName` of a `SqlConnectionFactory`
 bean or `provider=` of a `sql:` endpoint.
 
+**Plain SQL on redb's own connection.** Every context has the data source `redb`: a `sql:` step with `dataSource=redb`
+runs its statement on the connection the worker's redb works on for the exchange, and `dataSource=redb:orders` on the
+connection of the named instance `orders`. Inside a transacted block the statement commits or rolls back together with
+the block's redb steps on that database, on one connection. A name no instance of the context carries is refused when the
+context starts the endpoint, and again at the first exchange. A module that registers its own object under `redb`
+replaces the data source for its context. The limits (no `StreamList`, no polling consumer and others) are in the
+redb.Route.Sql README.
+
 ### A module's save interceptors
 
 A module cannot reach the worker's DI, so it subscribes a redb `IRedbSaveInterceptor` through its context, in `InitializeAsync` or `main`:
@@ -1000,7 +1004,7 @@ tsak context list --output quiet   # nothing but the exit code
 | **route** | `route list`, `route get`, `route start`, `route stop`, `route inflight`, `route force-stop` |
 | **module** | `module list`, `module get`, `module remove`, `module keygen`, `module sign`, `module deploy`, `module validate`, `module rollback` |
 | **scheduler** | `scheduler status`, `scheduler jobs`, `scheduler running`, `scheduler start`, `scheduler standby`, `scheduler pause`, `scheduler resume`, `scheduler fire` |
-| **cluster** | `cluster status`, `cluster nodes`, `cluster rebalance`, `cluster cordon`, `cluster uncordon` |
+| **cluster** | `cluster status`, `cluster nodes`, `cluster metrics`, `cluster rebalance`, `cluster cordon`, `cluster uncordon` |
 | **watchdog** | `watchdog status`, `watchdog alerts`, `watchdog enable`, `watchdog disable` |
 | **diagnostics** | `diagnostics lifecycle`, `diagnostics dump`, `diagnostics route`, `diagnostics dashboard` |
 | **dlq** | `dlq list`, `dlq replay`, `dlq discard` |
@@ -1053,7 +1057,7 @@ Enable with `Tsak:Cluster:Enabled = true` and a Postgres/MSSQL connection string
 
 - **Leader election** — distributed lock in redb with TTL and epoch fencing. A new leader is elected automatically when the current one dies or loses its lock.
 - **Node registry** — each worker registers itself with periodic heartbeats. Dead nodes are evicted after `DeadNodeTimeoutSeconds`.
-- **Automatic context assignment** — the leader distributes contexts across live nodes (currently `round-robin`; weighted strategies on the roadmap). Contexts are reassigned automatically when nodes join or leave.
+- **Automatic module assignment** — the leader distributes modules across live nodes, one node per module (`Tsak:Cluster:Strategy`: `round-robin` or `least-loaded`). Modules are reassigned automatically when nodes join or leave.
 - **Hot-reload per node** — each node swaps a changed module on its own scan; Tsak does not sequence an update across nodes. To roll one out node by node, ask `GET /api/health/deploy/cluster` and cordon / uncordon each node in turn ([Deploy advice in a pipeline](DEPLOYMENT.md#deploy-advice-in-a-pipeline)).
 - **Cluster-wide diagnostics** — `tsak cluster overview` aggregates state from every node.
 
@@ -1124,24 +1128,26 @@ Replicas:
 
 All cluster coordination is hidden behind interfaces in `redb.Tsak.Core.Pro`:
 
-| Interface | Default implementation (redb) | Drop-in alternative |
-|---|---|---|
-| `ILeaderElection` | `RedbLeaderElection` (epoch-fenced lock in redb) | `KubernetesLeaderElection` (Lease API), `EtcdLeaderElection`, ZK |
-| `IDistributedLock` | `RedbDistributedLock` (TTL row in redb) | `RedisDistributedLock`, `KubernetesLeaseLock` |
-| `INodeRegistry` | `RedbNodeRegistry` (heartbeat rows) | `KubernetesPodRegistry` (label selector), Consul |
-| `IClusterCoordinator` | `ClusterCoordinator` (background loop) | implementation owns the loop |
-| `IClusterBootstrap` | `RedbClusterBootstrap` | bootstrap from K8s ConfigMap |
-| `IAssignmentManager` | `RoundRobinAssignmentManager` | `WeightedAssignmentManager`, custom |
+| Interface | Shipped implementation (redb) |
+|---|---|
+| `ILeaderElection` | `RedbLeaderElection` (epoch-fenced lock in redb) |
+| `IDistributedLock` | `RedbDistributedLock` (TTL row in redb) |
+| `INodeRegistry` | `RedbNodeRegistry` (heartbeat rows) |
+| `IClusterCoordinator` | `ClusterCoordinator` (background loop; computes the assignments) |
+| `IClusterBootstrap` | `RedbClusterBootstrap` |
+| `IAssignmentManager` | `RedbAssignmentManager` (module-to-node records, one node per module, epoch-fenced) |
 
-Replace any of them with a single DI registration **before** `AddTsakCluster()`. Nothing else in the codebase changes — the `ClusterCoordinator` only talks to these interfaces.
+The assignment strategy is `Tsak:Cluster:Strategy`: `round-robin` (default) or `least-loaded`.
+
+These are interfaces you can implement. `AddTsakCluster()` registers the redb implementations, so register your own
+**after** that call: the last registration of a service is the one resolved. The `ClusterCoordinator` only talks to
+these interfaces.
 
 ```csharp
 builder.Services
-    .AddSingleton<ILeaderElection, KubernetesLeaderElection>()  // override default
-    .AddTsakCluster(builder.Configuration);                     // everything else stays
+    .AddTsakCluster(builder.Configuration)                      // the redb implementations
+    .AddSingleton<ILeaderElection, MyLeaderElection>();         // your own replaces RedbLeaderElection
 ```
-
-This is the design path for native Kubernetes integration without ever touching redb for coordination — handy when the cluster runs against an external operational database that you do not want to use as a synchronization primitive.
 
 ---
 
@@ -1204,7 +1210,7 @@ Tsak's startup and shutdown sequences are **deterministic** — `LifecycleHookOr
 
 1. Logs `"Tsak graceful shutdown, stopping all contexts..."`.
 2. Runs every `ITsakLifecycleHook.OnStoppingAsync()` **in reverse registration order** — last hook to start is first to stop. **Cluster deregistration is a hook**, so leadership is released *before* contexts begin draining.
-3. For each context, calls `ITsakContextManager.StopContextAsync(ctx, CancellationToken.None)` — deliberately **not** the host shutdown token. One slow context cannot cancel the drain of the others. Each context owns its own `context:graceful-stop-timeout` for in-flight exchanges.
+3. For each context, calls `ITsakContextManager.StopContextAsync(ctx, CancellationToken.None)` — deliberately **not** the host shutdown token. One slow context cannot cancel the drain of the others. The contexts stop one after another, and each gets one drain window for its in-flight exchanges: `RedbRoute:ShutdownTimeout` (default 30 s) for a module context, the engine default of 30 s for `_system`.
 4. `base.StopAsync()` releases hosted-service resources.
 5. Quartz scheduler stops, Serilog sinks flush.
 
@@ -1252,7 +1258,7 @@ When `UsePro = true`, [redb.Core.Pro](https://github.com/redbase-app/redb) is en
 | **Wire** | API Key in `Authorization: Bearer` or `X-Api-Key` header |
 | **Storage** | SHA-256 hash, raw key never persisted |
 | **Comparison** | `CryptographicOperations.FixedTimeEquals` (timing-attack safe) |
-| **Authorization** | Per-endpoint role checks (`admin`, `reader`, custom) |
+| **Authorization** | Per-endpoint role checks on the ladder `viewer` < `operator` < `admin` (synonyms `reader`/`read`, `ops`, `administrator`); a higher role satisfies a lower one, a custom role matches by exact name only |
 | **Lifecycle** | Optional expiry per key, runtime revocation, immediate cache invalidation |
 | **User binding** | Optional `UserId` link — when the user is disabled or deleted, the key dies (via `IUserProvider`) |
 | **Cache** | 5-minute TTL key lookup cache, invalidated on revoke |
@@ -1272,7 +1278,7 @@ env vars — are covered in [DEPLOYMENT.md](DEPLOYMENT.md#5-dashboard--passwords
 - `MetricsService` — circular buffer with CPU, working set, managed memory, threads, GC pressure. Default window: **12 hours × 10s sample = 4320 points**.
 - `ContextMetricsCollector` — per-context aggregation: messages/sec, error rate, in-flight count.
 - Per-route metrics from `redb.Route`'s `.Metered()` step.
-- Cluster-wide periodic state report: `ClusterReportIntervalSeconds`.
+- Metrics of all cluster nodes in one place: each node writes its latest snapshot to the store every `Tsak:Metrics:ClusterReportIntervalSeconds` (60 s, `0` = off); `GET /api/cluster/metrics`, `tsak cluster metrics` and the Cluster page of the dashboard show one row per node.
 
 ### OpenTelemetry & Prometheus
 
@@ -1528,27 +1534,43 @@ readinessProbe:
   failureThreshold: 2        # 10s before removal from load balancer
 ```
 
-**Liveness** intentionally does *not* check module health — that avoids restart loops during rolling updates. **Readiness** is stricter: any context in a non-running state → pod is removed from service endpoints (no restart), allowing the cluster to rebalance via `IAssignmentManager`.
+**Liveness** intentionally does *not* check module health — that avoids restart loops during rolling updates. **Readiness** is stricter: any context in a non-running state → pod is removed from service endpoints (no restart).
 
 ### Graceful termination
 
-Kubernetes sends SIGTERM, then SIGKILL after `terminationGracePeriodSeconds`. Set `Tsak:Shutdown:TimeoutSeconds` to **`terminationGracePeriodSeconds − 5`** so cluster deregistration has its buffer. The shutdown sequence then becomes:
+Kubernetes sends SIGTERM, then SIGKILL after `terminationGracePeriodSeconds`. The drain of a context is bounded by
+`RedbRoute:ShutdownTimeout` (a `TimeSpan`, default `00:00:30`), and the worker stops its contexts **one after
+another**, so the stop can take up to:
+
+```
+cluster deregistration
++ one ShutdownTimeout per module context, in turn
++ up to 30 s for the _system context (the API keeps the engine default)
+```
+
+`terminationGracePeriodSeconds` must exceed that sum, or SIGKILL ends the drain of the contexts still waiting. A
+context whose exchanges finish early stops early; the sum is the worst case. The shutdown sequence:
 
 ```
 SIGTERM → cluster deregister (lifecycle hook, reverse-order) →
-context drain (isolated CT, up to TimeoutSeconds each) →
-Quartz shutdown → log flush → SIGKILL never needed
+context drain (one context at a time, each up to its ShutdownTimeout) →
+Quartz shutdown → log flush
 ```
+
+Example: a worker with two module contexts, a 20 s drain window each:
 
 ```yaml
 spec:
-  terminationGracePeriodSeconds: 60
+  terminationGracePeriodSeconds: 90   # > 2 × 20 s + 30 s (_system) + deregistration
   containers:
     - name: tsak
       env:
-        - name: Tsak__Shutdown__TimeoutSeconds
-          value: "55"
+        - name: RedbRoute__ShutdownTimeout
+          value: "00:00:20"
 ```
+
+`Tsak:Shutdown:TimeoutSeconds` is read by no code: a manifest that sets it changes nothing, so set
+`RedbRoute:ShutdownTimeout` instead.
 
 ### Pod identity in cluster mode
 
@@ -1584,7 +1606,7 @@ Set `Tsak:Metrics:Prometheus:Enabled = true` to expose `/metrics` on the facade 
 
 ### Native cluster integration
 
-All coordination interfaces (`ILeaderElection`, `IDistributedLock`, `INodeRegistry`, `IClusterCoordinator`, `IClusterBootstrap`, `IAssignmentManager`) are pluggable — see [Pluggable cluster backends](#pluggable-cluster-backends). A Kubernetes-native Lease implementation (`KubernetesLeaderElection`) can be dropped in without touching redb for coordination, leaving redb only for module / lifecycle / API key state.
+All coordination interfaces (`ILeaderElection`, `IDistributedLock`, `INodeRegistry`, `IClusterCoordinator`, `IClusterBootstrap`, `IAssignmentManager`) are interfaces you can implement — see [Pluggable cluster backends](#pluggable-cluster-backends). The shipped implementations coordinate through redb.
 
 ---
 
@@ -1607,7 +1629,7 @@ Every release runs these suites (they live in the development repository, not in
 No. Routing is [redb.Route](https://github.com/redbase-app/redb-route). Tsak is the runtime container that hosts route contexts, manages their lifecycle, and exposes a management surface.
 
 **Can Tsak load any .NET DLL?**
-Tsak loads class libraries that follow its module convention: a static `InitRoute.main(IRouteContext)` method, or one or more public `RouteBuilder` subclasses. Random DLLs are ignored.
+Tsak loads class libraries that follow its module convention: a public static class `InitRoute` with a `main(IRouteContext)` method (or its async form), or a concrete public type implementing `ITsakModule`. A `RouteBuilder` subclass alone is not a module: register it from `main` with `ctx.AddRoutes(...)`. Other DLLs are loaded only as dependencies, never started as modules.
 
 **Is module isolation a sandbox?**
 No. It is a dependency isolation boundary (separate `AssemblyLoadContext` per module). A malicious module runs with the same OS privileges as the Tsak process. Restrict write access to `modules/` and `Libs/` accordingly. See [SECURITY.md](SECURITY.md).
@@ -1630,7 +1652,7 @@ What stays is what a module puts beyond the host's reach: a static of a library 
 The old context drains (existing exchanges complete). The new context starts in parallel. Once the new context is healthy and `StartupTimeoutSeconds` elapses, the old context is retired. Zero message loss for transports that support graceful shutdown.
 
 **Can I write my own assignment strategy?**
-Yes — `IAssignmentManager` is the extensibility point. The `round-robin` strategy is the only one shipped today; weighted strategies are on the roadmap.
+Two strategies ship, chosen with `Tsak:Cluster:Strategy`: `round-robin` (default) and `least-loaded`. `ClusterCoordinator` computes the assignments and `IAssignmentManager` stores them; for a placement of your own, implement `IClusterCoordinator` (see [Pluggable cluster backends](#pluggable-cluster-backends)).
 
 **Does Tsak support multi-region clusters?**
 Out of the box, no. The cluster coordination assumes low-latency access to the shared redb database. For multi-region, run one cluster per region and federate above the Tsak layer (e.g. via `redb.Route.RabbitMQ` shovels).

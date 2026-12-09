@@ -77,7 +77,7 @@ public class TsakHostedService : BackgroundService
                     await redb.SyncSchemeAsync<ApiKeyProps>();
 
                     // V4 key migration, proactively at startup. Each rule has ONE home — the
-                    // store that owns the scheme (review 2026-09-02, Q1) — and the stores also
+                    // store that owns the scheme — and the stores also
                     // run it lazily for hosts without this service; post-migration each call is
                     // a single index probe.
                     await RedbTsakStateStore.BackfillLegacyAsync(redb, _logger);
@@ -126,7 +126,7 @@ public class TsakHostedService : BackgroundService
                 catch (Exception ex)
                 {
                     // The node keeps running its business contexts, but with NO management/control-plane
-                    // it is not fully operational — escalate loudly AND flag readiness (review item 4.1)
+                    // it is not fully operational — escalate loudly AND flag readiness
                     // so it is not silently reported healthy.
                     _logger.LogCritical(ex,
                         "Failed to start REST API (_system context) — node has NO control-plane; readiness will "
@@ -215,9 +215,16 @@ public class TsakHostedService : BackgroundService
         _logger.LogInformation("Tsak stopped");
     }
 
+    /// <summary>
+    /// The redb tier the worker registers, as the startup log names it. Reads <c>Tsak:Redb:UsePro</c> with the
+    /// default <c>ConfigureRedb</c> registers by (absent means Pro), so the log line and the registration agree.
+    /// </summary>
+    internal static string DatabaseTier(IConfiguration configuration) =>
+        configuration.GetValue("Tsak:Redb:UsePro", true) ? "Pro" : "Free";
+
     private void LogStartupDiagnostics()
     {
-        // The forbidden Quartz combination (review 2026-09-02, В11): a persistent AdoJobStore on
+        // The forbidden Quartz combination: a persistent AdoJobStore on
         // the SHARED redb database with clustering off — several nodes would run non-clustered
         // schedulers of one name on one qrtz_* set (double-fired triggers, corrupted job state).
         // Not applicable to SQLite: the database is a local file no second node can share, and
@@ -234,8 +241,8 @@ public class TsakHostedService : BackgroundService
                 + "cluster node will run an independent scheduler on the same qrtz_* tables, double-firing triggers "
                 + "and corrupting the job store. Set Quartz:quartz.jobStore.clustered=true.");
 
-        // RollingUpdate never had an implementation — no code reads the flag (review 2026-09-02,
-        // С16). Warn instead of letting the operator trust a staggered update that will not happen.
+        // RollingUpdate never had an implementation — no code reads the flag.
+        // Warn instead of letting the operator trust a staggered update that will not happen.
         if (_configuration.GetValue("Tsak:HotReload:RollingUpdate", false))
             _logger.LogWarning(
                 "Tsak:HotReload:RollingUpdate=true is NOT implemented: nodes reload modules independently on their "
@@ -251,7 +258,7 @@ public class TsakHostedService : BackgroundService
         };
         var connStr = _configuration.GetConnectionString(connKey) ?? "";
         var safeConnStr = SanitizeConnectionString(connStr);
-        var tier = _configuration.GetValue<bool>("Tsak:Redb:UsePro") ? "Pro" : "Free";
+        var tier = DatabaseTier(_configuration);
         _logger.LogInformation("Database: provider={Provider}, tier={Tier}, connection={Connection}",
             provider, tier, safeConnStr);
 

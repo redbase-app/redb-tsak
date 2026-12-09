@@ -94,7 +94,7 @@ public class ContextInfoCollector
     }
 
     /// <summary>Collect redb-compatible snapshots for heartbeat propagation. Async so the periodic
-    /// heartbeat path never blocks a pool thread on the store-backed auto-start read (review item 3.8).</summary>
+    /// heartbeat path never blocks a pool thread on the store-backed auto-start read.</summary>
     public async Task<Dictionary<string, TsakContextInfo>> CollectSnapshotsAsync()
     {
         var contexts = _contextManager.GetAllContexts();

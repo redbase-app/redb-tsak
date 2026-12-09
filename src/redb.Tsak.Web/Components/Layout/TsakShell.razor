@@ -58,9 +58,11 @@
         if (nodeId.Length == 0 || NodeProvider.Topology is not { } topology) return null;
         var node = topology.Nodes.FirstOrDefault(n => n.NodeId == nodeId);
         if (node is null) return $"Node {nodeId} is not in the cluster topology.";
-        return node.IsAlive
-            ? null
-            : $"Node {nodeId} is down (last heartbeat {NodeSwitch.Ago(node.LastHeartbeat, DateTimeOffset.UtcNow)}); the data below may be missing.";
+        if (node.IsAlive) return null;
+        // A standalone node nobody has called yet: its status is not known, so nothing is claimed.
+        if (node.LastHeartbeat == default && node.StatusReason is null && !NodeProvider.IsCluster) return null;
+        var reason = string.IsNullOrEmpty(node.StatusReason) ? string.Empty : $": {node.StatusReason}";
+        return $"Node {nodeId} is down (last heartbeat {NodeSwitch.Ago(node.LastHeartbeat, DateTimeOffset.UtcNow)}){reason}; the data below may be missing.";
     }
 
     private void OnToast(string message, string level, int durationMs)

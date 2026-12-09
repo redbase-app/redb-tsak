@@ -3,11 +3,11 @@ using System.Collections.Concurrent;
 namespace redb.Tsak.Core.Security;
 
 /// <summary>
-/// Per-key failed-attempt throttle (review item 4.5). After <see cref="MaxAttempts"/> failures within
+/// Per-key failed-attempt throttle. After <see cref="MaxAttempts"/> failures within
 /// <see cref="Window"/> the key is locked out for <see cref="LockoutDuration"/>, defeating online guessing.
 /// A success clears the counter, so a legitimate caller with a valid credential never accumulates state.
 /// <para>
-/// This is the API-key analogue of the dashboard's <c>LoginThrottle</c> (review item 2.6): the same
+/// This is the API-key analogue of the dashboard's <c>LoginThrottle</c>: the same
 /// failure-count-and-lockout semantics and the same per-entry lock discipline (see the concurrency note in
 /// <see cref="RecordFailure"/>). It gates the ACTUAL authentication surface — every API request carries a
 /// key, so the throttle keys on the client IP and counts key-auth failures across all endpoints, not just a
@@ -15,7 +15,7 @@ namespace redb.Tsak.Core.Security;
 /// routed around).
 /// </para>
 /// <para>Pure and clock-injectable so lockout timing is unit-testable without waiting.</para>
-/// <para><b>Known limitation (F3):</b> because a success clears the key's counter, principals that share
+/// <para><b>Known limitation:</b> because a success clears the key's counter, principals that share
 /// one key (NAT / corporate egress / a single reverse-proxy IP when <c>TrustProxyHeaders</c> is off) can
 /// let a legitimate user's success reset an attacker's failure count. Key on the real per-client IP
 /// (enable <c>TrustProxyHeaders</c> behind a proxy) to avoid the shared-bucket weakening.</para>
@@ -23,7 +23,7 @@ namespace redb.Tsak.Core.Security;
 public sealed class FailedAttemptThrottle
 {
     // Above this many tracked keys, RecordFailure opportunistically evicts expired entries so a burst of
-    // distinct source IPs (e.g. an IPv6 /64) cannot grow the map without bound (review item 4.5 / F4).
+    // distinct source IPs (e.g. an IPv6 /64) cannot grow the map without bound.
     private const int SweepThreshold = 10_000;
 
     private sealed class Entry
@@ -70,7 +70,7 @@ public sealed class FailedAttemptThrottle
         // lock. A mutate-in-place AddOrUpdate returns the same reference, so ConcurrentDictionary does a
         // no-op reference "update" with no serialization — two concurrent failures both do a non-atomic
         // Failures++ and one increment is lost, letting concurrent guessing slip under the lockout
-        // threshold (same class of bug fixed for LoginThrottle — cookie-auth finding #1).
+        // threshold (same class of bug fixed for LoginThrottle).
         var entry = _entries.GetOrAdd(key, _ => new Entry { WindowStart = now });
         lock (entry)
         {
@@ -90,7 +90,7 @@ public sealed class FailedAttemptThrottle
         }
 
         // Opportunistic eviction: only pays the O(n) scan once the map is large, keeping steady-state
-        // RecordFailure O(1) while bounding memory against a flood of distinct source IPs (F4).
+        // RecordFailure O(1) while bounding memory against a flood of distinct source IPs.
         if (_entries.Count > SweepThreshold)
             SweepExpired(now);
     }

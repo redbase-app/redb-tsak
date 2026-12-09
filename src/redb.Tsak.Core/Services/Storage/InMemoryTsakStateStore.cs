@@ -6,7 +6,7 @@ namespace redb.Tsak.Core.Services.Storage;
 /// <summary>
 /// In-memory state store for Standalone mode. Not persistent across restarts.
 /// Ordinal, case-sensitive keys — the <see cref="ITsakStateStore"/> contract; this class used
-/// to fold case and thereby diverge from the redb-backed store (review 2026-09-02, С7).
+/// to fold case and thereby diverge from the redb-backed store.
 /// </summary>
 public class InMemoryTsakStateStore : ITsakStateStore
 {

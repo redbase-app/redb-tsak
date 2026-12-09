@@ -1,0 +1,83 @@
+# redb.Tsak Worker — example deployment
+#
+# Usage:
+#   1. Copy compose.worker.env.example to .env and edit values
+#   2. Start it; COMPOSE_PROFILES in .env picks the mode:
+#        docker compose -f compose.worker.yml up -d
+#
+# COMPOSE_PROFILES=standalone: in-memory storage, no database server (the example's value); the worker keeps its
+#                              own SQLite file inside the container.
+# COMPOSE_PROFILES=redb:       persistent Postgres-backed storage; Postgres starts next to the worker.
+#
+# Pick one of the two: both services are the same worker under the same container name and port.
+# Without COMPOSE_PROFILES in .env (an .env copied from an earlier example has none) "up -d" answers "no service
+# selected": add the line to .env, or put the mode on the command line with --profile standalone or --profile redb.
+# A --profile on the command line wins over the line in .env.
+
+x-worker: &worker
+  image: ghcr.io/redbase-app/redb-tsak-worker:${TSAK_VERSION:-latest}
+  container_name: redb-tsak-worker
+  restart: unless-stopped
+  ports:
+    - "${WORKER_PORT:-9090}:9090"
+  volumes:
+    - tsak_logs:/app/Logs
+  networks:
+    - tsak_net
+
+services:
+  worker:
+    <<: *worker
+    profiles: ["standalone"]
+    environment:
+      ASPNETCORE_URLS: http://+:9090
+      Tsak__Storage__Type: InMemory
+      # API key check: TSAK_API_KEY (16+ characters) turns it on and is the administrator key; empty leaves it off.
+      Tsak__Auth__BootstrapKey: ${TSAK_API_KEY:-}
+      # Optional: the secret the hashes of keys issued through the API are computed with. Set it to keep those keys
+      # valid when TSAK_API_KEY changes; empty derives it from TSAK_API_KEY.
+      Tsak__Auth__Secret: ${TSAK_AUTH_SECRET:-}
+
+  worker-redb:
+    <<: *worker
+    profiles: ["redb"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_URLS: http://+:9090
+      Tsak__Storage__Type: Redb
+      Tsak__Redb__Provider: postgres
+      Tsak__Redb__UsePro: "true"
+      # The scheduler keeps its jobs in the same Postgres database: clustered mode lets a second worker share it.
+      Quartz__quartz.jobStore.clustered: "true"
+      ConnectionStrings__Postgres: Host=${DB_HOST:-postgres};Port=5432;Username=${DB_USER:-tsak};Password=${DB_PASSWORD:-};Database=${DB_NAME:-redb};Pooling=true
+      # The same two settings as in the standalone worker above.
+      Tsak__Auth__BootstrapKey: ${TSAK_API_KEY:-}
+      Tsak__Auth__Secret: ${TSAK_AUTH_SECRET:-}
+
+  postgres:
+    profiles: ["redb"]
+    image: postgres:16-alpine
+    container_name: redb-tsak-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-tsak}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
+      POSTGRES_DB: ${DB_NAME:-redb}
+    volumes:
+      - tsak_pgdata:/var/lib/postgresql/data
+    networks:
+      - tsak_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-tsak} -d ${DB_NAME:-redb}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  tsak_logs:
+  tsak_pgdata:
+
+networks:
+  tsak_net:

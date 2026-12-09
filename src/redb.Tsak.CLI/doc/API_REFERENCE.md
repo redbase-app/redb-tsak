@@ -61,6 +61,7 @@ The CLI handles this automatically via `--key`, profile, or `TSAK_API_KEY` envir
 |--------|------|-------------|-------------|
 | `GET` | `/api/cluster` | `tsak cluster status` | Cluster state and topology |
 | `GET` | `/api/cluster/nodes` | `tsak cluster nodes` | List cluster nodes |
+| `GET` | `/api/cluster/metrics` | `tsak cluster metrics` | Latest metrics record of every node of the group |
 | `POST` | `/api/cluster/rebalance` | `tsak cluster rebalance` | Trigger rebalance |
 
 ### Logs

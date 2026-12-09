@@ -24,4 +24,4 @@ public sealed class AuditAdminActionAttribute : Attribute
 
 // AuditSensitiveAttribute moved to redb.Tsak.Contracts (2026-09-02): the DTOs that need the mark
 // live there, and Contracts cannot reference Core — which is why the attribute was applied to
-// nothing while it lived here (review К2).
+// nothing while it lived here.

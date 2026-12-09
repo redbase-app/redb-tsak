@@ -18,7 +18,7 @@ public static class DashboardAuth
     private const string RevalidatedAtClaim = "revalidated_at";
 
     /// <summary>
-    /// Cookie-side half of session revalidation (review 2026-09-02, В14): every
+    /// Cookie-side half of session revalidation: every
     /// <see cref="RevalidationInterval"/> the account is re-resolved through
     /// <see cref="IAuthService.FindAsync"/> — a deleted user or a changed role rejects the
     /// principal and signs the cookie out instead of riding the 8-hour sliding expiration.
@@ -87,7 +87,7 @@ public static class DashboardAuth
         && !url.StartsWith("/\\", StringComparison.Ordinal)
         // Reject control chars (tab/CR/LF/…): browsers strip them before parsing, so "/\t/evil.com"
         // collapses to "//evil.com" — a protocol-relative off-site redirect that slips past the checks
-        // above (review: cookie-auth finding #2).
+        // above.
         && !ContainsControlChar(url);
 
     private static bool ContainsControlChar(string s)

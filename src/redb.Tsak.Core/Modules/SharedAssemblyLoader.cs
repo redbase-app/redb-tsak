@@ -21,7 +21,7 @@ public sealed class SharedAssemblyLoader
     private readonly string _sharedPath;
     // Published snapshot of loaded shared assemblies. Immutable + swapped atomically under _loadLock,
     // so a concurrent reader (TsakContextManager.CreateContext enumerates LoadedAssemblies during a
-    // hot-reload) never sees a torn/cleared set — review item 3.4.
+    // hot-reload) never sees a torn/cleared set.
     private ImmutableArray<Assembly> _loadedAssemblies = ImmutableArray<Assembly>.Empty;
     private readonly object _loadLock = new();
     private readonly ConcurrentDictionary<string, DateTime> _fileTimestamps = new(StringComparer.OrdinalIgnoreCase);
@@ -173,7 +173,7 @@ public sealed class SharedAssemblyLoader
     /// <summary>
     /// Re-syncs the tracked timestamps to the CURRENT disk state without loading anything —
     /// used after reporting a shared-layer change that only a process restart can apply, so the
-    /// report fires once per change instead of on every scan (review 2026-09-02, С22).
+    /// report fires once per change instead of on every scan.
     /// </summary>
     public void AcknowledgeChanges()
     {
@@ -233,8 +233,8 @@ public sealed class SharedAssemblyLoader
         _logger.LogInformation("Reloading shared assemblies from {Path}", _sharedPath);
         _fileTimestamps.Clear();
 
-        // Build the fresh set, THEN swap atomically — readers never observe an empty/torn set mid-reload
-        // (review item 3.4). Assemblies stay in the Default ALC (it can't unload); already-tracked ones
+        // Build the fresh set, THEN swap atomically — readers never observe an empty/torn set mid-reload.
+        // Assemblies stay in the Default ALC (it can't unload); already-tracked ones
         // are reused via the preloaded path in ScanAndLoad, so no duplicate loads.
         var scanned = ScanAndLoad(out var loaded);
         lock (_loadLock)

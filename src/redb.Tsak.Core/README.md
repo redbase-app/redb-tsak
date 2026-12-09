@@ -30,14 +30,17 @@ A **module** is a deployable unit — a directory of DLLs or a `.tpkg` archive �
 |---|---|
 | `Discovered` | Directory/package found by `HotReloadService`, not yet loaded |
 | `Loaded` | Assembly loaded into isolated ALC |
-| `Initialized` | `InitRoute.main()` / `RouteBuilder` resolved |
+| `Initialized` | `InitRoute.main()` or the module's own initialization has run |
 | `Running` | Context started, transports connected |
 | `Stopped` | Graceful stop completed |
 | `Faulted` | Error during load or initialization |
 
-Two concrete implementations exist:
-- `StaticMethodModule` — wraps a `static void main(IRouteContext)` entry point
-- `RouteBuilderModule` — wraps a `RouteBuilder` subclass
+The loader scans each module assembly for two shapes:
+- a concrete public type implementing `ITsakModule`, used as is;
+- a public static class `InitRoute` with `static IRouteContext main(IRouteContext ctx)` or its async form
+  `static Task<IRouteContext> main(IRouteContext ctx)`, wrapped in `StaticMethodModule`.
+
+A `RouteBuilder` subclass alone is not a module: register it from `main` with `ctx.AddRoutes(...)`.
 
 ### Context
 

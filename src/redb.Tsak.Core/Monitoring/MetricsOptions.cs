@@ -19,6 +19,12 @@ public class MetricsOptions
     public int HistoryHours { get; set; } = 12;
 
     /// <summary>
+    /// Cluster nodes only: seconds between two writes of the node's metrics record to redb, read by
+    /// <c>GET /api/cluster/metrics</c>. Default 60; 0 turns the writing off.
+    /// </summary>
+    public int ClusterReportIntervalSeconds { get; set; } = 60;
+
+    /// <summary>
     /// Computed max data points for the circular buffer.
     /// </summary>
     internal int MaxPoints => HistoryHours * 3600 / Math.Max(1, CollectionIntervalSeconds);

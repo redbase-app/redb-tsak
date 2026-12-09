@@ -36,7 +36,7 @@ Required when `Storage:Type = "Redb"` or `Cluster:Enabled = true`.
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `Provider` | `string` | — | `"postgres"` or `"mssql"`. |
-| `UsePro` | `bool` | `false` | Enable redb.Core.Pro features (props change tracking, clustering). Pro is free of charge and needs no key. |
+| `UsePro` | `bool` | `true` | redb.Core.Pro features (props change tracking, clustering). Pro is free of charge and needs no key; set `false` for the Free provider. |
 | `PropsSaveStrategy` | `string` | `"DeleteInsert"` | Props write strategy: `"DeleteInsert"` or `"ChangeTracking"`. |
 
 Connection string is selected automatically based on `Provider`:
@@ -157,7 +157,7 @@ Supports fractional minutes (e.g. `0.5` = 30 seconds).
 |-----|------|---------|-------------|
 | `CollectionIntervalSeconds` | `int` | `10` | How often metrics are sampled into the circular buffer. |
 | `HistoryHours` | `int` | `12` | Duration of metric retention. At 10s intervals, 12h = 4,320 data points. |
-| `ClusterReportIntervalSeconds` | `int` | `60` | How often metrics are reported to the cluster registry (cluster mode only). |
+| `ClusterReportIntervalSeconds` | `int` | `60` | Cluster mode only: how often the node writes its metrics record to the redb store, read by `GET /api/cluster/metrics`. One record per node, no history; `0` turns it off. |
 | `Prometheus:Enabled` | `bool` | `false` | Enable OpenTelemetry Prometheus exporter. |
 | `Prometheus:Port` | `int` | `9464` | Prometheus scrape endpoint port. |
 

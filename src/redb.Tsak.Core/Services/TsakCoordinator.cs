@@ -21,8 +21,8 @@ public class TsakCoordinator : ITsakCoordinator, IDisposable
 
     // Registry events are EventHandler<T> (synchronous, void). Instead of handling them as
     // fire-and-forget `async void` (unordered, unobservable, and impossible to wait on), each event is
-    // ENQUEUED here and a single background consumer AWAITS the handler in FIFO order (review items
-    // 1.7/3.8). This gives true async processing with no `async void`, deterministic ordering, and a
+    // ENQUEUED here and a single background consumer AWAITS the handler in FIFO order.
+    // This gives true async processing with no `async void`, deterministic ordering, and a
     // WaitForIdleAsync drain so startup/tests can wait for topology changes to finish.
     private readonly Channel<QueuedEvent> _eventQueue =
         Channel.CreateUnbounded<QueuedEvent>(new UnboundedChannelOptions { SingleReader = true });

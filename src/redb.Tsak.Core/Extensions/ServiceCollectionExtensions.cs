@@ -42,7 +42,7 @@ public static class ServiceCollectionExtensions
         ConfigureStorage(services, configuration);
 
         // The ONE load-boundary trust gate for module code — startup discovery, hot-reload scans
-        // and staged validation all verify through it (review 2026-09-02, К3).
+        // and staged validation all verify through it.
         services.AddSingleton<Modules.ModuleLoadGate>();
 
         services.AddSingleton<ITsakModuleRegistry, TsakModuleRegistry>();
@@ -267,7 +267,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ContextInfoCollector>();
         services.AddSingleton<LifecycleAuditService>();
         services.AddSingleton<HealthCheckService>();
-        // Control-plane health (review item 4.1): if the _system context fails to start, readiness must
+        // Control-plane health: if the _system context fails to start, readiness must
         // report the node as unhealthy instead of silently serving as if fully operational.
         services.AddSingleton<ControlPlaneHealth>();
         services.AddSingleton<IHealthContributor, ControlPlaneHealthContributor>();
@@ -481,8 +481,8 @@ public static class ServiceCollectionExtensions
 
                 // Quartz hard-refuses SQLite + clustered at startup ("SQLite cannot be used as
                 // clustered mode due to locking problems": the QRTZ_LOCKS semaphore needs the row
-                // locks SQLite does not have). The shipped clustered=true default (review
-                // 2026-09-02, В11) targets the shared-database providers; a SQLite database is a
+                // locks SQLite does not have). The shipped clustered=true default
+                // targets the shared-database providers; a SQLite database is a
                 // local file no second node can share, so non-clustered is safe by construction.
                 // Publish already forces this (sanitize-appsettings.ps1) — mirrored here so a dev
                 // run behaves the same. Deliberate override, not TryAdd; registered after the

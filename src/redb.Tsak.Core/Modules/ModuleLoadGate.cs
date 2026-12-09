@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace redb.Tsak.Core.Modules;
 
 /// <summary>
-/// The ONE load-boundary trust gate for module code (review 2026-09-02, К3). Before this class the
+/// The ONE load-boundary trust gate for module code. Before this class the
 /// signature check lived only inside HotReloadService's scan, so startup discovery executed .tpkg
 /// packages unverified after every process restart, and a bare .dll dropped into a watched
 /// directory bypassed the gate entirely. Every path that is about to load module code — startup

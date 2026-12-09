@@ -31,8 +31,8 @@ public sealed class ApiKeyService
     public TimeSpan CacheTtl { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// How often a still-cached key is cheaply re-checked against the store for revocation/expiry
-    /// (review item 2.7). This bounds how long a key revoked on ANOTHER node — or directly in the
+    /// How often a still-cached key is cheaply re-checked against the store for revocation/expiry.
+    /// This bounds how long a key revoked on ANOTHER node — or directly in the
     /// database — stays accepted here, independent of the full <see cref="CacheTtl"/>. Default 30s.
     /// Set to <see cref="TimeSpan.Zero"/> to re-check on every request (no revocation window, at the
     /// cost of a store read per hit).
@@ -53,12 +53,13 @@ public sealed class ApiKeyService
     /// Hash a raw API key to its HMAC-SHA256 hex representation.
     /// This is the value stored in <see cref="ApiKeyRecord.KeyHash"/>.
     /// </summary>
-    public string HashKey(string rawKey)
+    public string HashKey(string rawKey) => HashKey(_hmacSecret, rawKey);
+
+    /// <summary>The stored form of a raw key under a secret: HMAC-SHA256, uppercase hex.</summary>
+    internal static string HashKey(byte[] hmacSecret, string rawKey)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rawKey);
-        using var hmac = new HMACSHA256(_hmacSecret);
-        var hash = hmac.ComputeHash(Encoding.UTF8.GetBytes(rawKey));
-        return Convert.ToHexString(hash);
+        return Convert.ToHexString(HMACSHA256.HashData(hmacSecret, Encoding.UTF8.GetBytes(rawKey)));
     }
 
     /// <summary>

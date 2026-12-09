@@ -2,7 +2,7 @@ namespace redb.Tsak.Core.Models;
 
 /// <summary>
 /// Context snapshot DTO built by <c>ContextInfoCollector.CollectSnapshotsAsync</c>.
-/// NOTE: the heartbeat no longer propagates these snapshots (review 2026-09-02, И12) — nothing
+/// NOTE: the heartbeat no longer propagates these snapshots — nothing
 /// in the codebase currently calls the builder or reads <c>TsakNodeProps.Contexts</c>; the
 /// dashboard renders contexts via live per-node API calls instead.
 /// </summary>

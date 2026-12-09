@@ -9,7 +9,7 @@ public class ClusterTopology
 
     /// <summary>
     /// Leader of the FIRST group with one — kept for wire compatibility. Leadership is
-    /// per-group; use <see cref="Leaders"/> (review 2026-09-02, С14: a single field rendered an
+    /// per-group; use <see cref="Leaders"/> (a single field rendered an
     /// arbitrary group's leader for the whole cluster).
     /// </summary>
     public LeaderInfo? Leader { get; set; }
@@ -40,6 +40,15 @@ public class NodeInfo
     /// </summary>
     public string? ClusterName { get; set; }
     public NodeStatus Status { get; set; }
+
+    /// <summary>
+    /// Why the node is not online, when the source of the topology knows: the standalone dashboard sets it from
+    /// its call to the node (no answer, connection refused, the HTTP status). Null for an online node and when
+    /// no reason is known.
+    /// </summary>
+    public string? StatusReason { get; set; }
+
+    /// <summary>The last time the node was heard of; the default value when it never was.</summary>
     public DateTimeOffset LastHeartbeat { get; set; }
     public DateTimeOffset StartedAt { get; set; }
     public string ApiEndpoint { get; set; } = string.Empty;
@@ -52,8 +61,7 @@ public class NodeInfo
     /// <summary>
     /// Freshness window for <see cref="IsAlive"/>. The topology provider sets it from the
     /// cluster's actual dead-node timeout — a hardcoded 60s rendered healthy nodes "Stale"
-    /// whenever an operator legitimately widened the heartbeat cadence
-    /// (review 2026-09-02, С17).
+    /// whenever an operator legitimately widened the heartbeat cadence.
     /// </summary>
     public int AliveWindowSeconds { get; set; } = 60;
 

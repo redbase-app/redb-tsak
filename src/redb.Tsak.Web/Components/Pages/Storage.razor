@@ -508,7 +508,7 @@ else
     private async Task RunAnalyze(string? table, string? schema, string success)
     {
         // Control client: an ANALYZE outlasts the polling timeout by design, and a false client-side timeout
-        // would have the operator run it a second time (С12).
+        // would have the operator run it a second time.
         var client = NodeProvider.GetControlClient(NodeId);
         if (client is null) return;
 

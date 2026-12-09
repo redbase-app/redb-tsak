@@ -44,7 +44,7 @@ properties, by their exact property names. Some worth knowing:
 
 | Key | Default | What it does |
 |---|---|---|
-| `Tsak:Redb:StringCollation` | `null` | Collation for case-insensitive string search, e.g. `und-x-icu`. **On PostgreSQL, check the database ctype first** (`SELECT datctype FROM pg_database WHERE datname = current_database()`). With a UTF-8 ctype (`en_US.utf8`, `ru_RU.utf8`) plain `ILIKE` already folds every script: leave this unset, and the stock trigram index keeps serving the search. With ctype `C` or `POSIX` the setting gives correct folding, but pg_trgm builds no trigram from non-ASCII text under that ctype, so a non-ASCII substring search reads every row whatever the index. With the setting on, Pro (planner on, the default) stops reading `IX__values__String_pattern` for ignore-case searches and needs a trigram index over the same collation; the index must match this value exactly, so it differs per project: `CREATE INDEX CONCURRENTLY "IX__values__String_pattern_und_x_icu" ON _values USING gin ((_String COLLATE "und-x-icu") gin_trgm_ops) WHERE _String IS NOT NULL;`. Start-up logs a Warning while it is missing, and `redb.Postgres/sql/maintenance/string_collation_index.sql` builds it for any collation. The free provider reads no trigram index for a substring search, with or without the setting. SQLite folds ASCII only without it. Details: ../COLLATION.md. |
+| `Tsak:Redb:StringCollation` | `null` | Collation for case-insensitive string search, e.g. `und-x-icu`. **On PostgreSQL, check the database ctype first** (`SELECT datctype FROM pg_database WHERE datname = current_database()`). With a UTF-8 ctype (`en_US.utf8`, `ru_RU.utf8`) plain `ILIKE` already folds every script: leave this unset, and the stock trigram index keeps serving the search. With ctype `C` or `POSIX` the setting gives correct folding, but pg_trgm builds no trigram from non-ASCII text under that ctype, so a non-ASCII substring search reads every row whatever the index. With the setting on, Pro (planner on, the default) stops reading `IX__values__String_pattern` for ignore-case searches and needs a trigram index over the same collation; the index must match this value exactly, so it differs per project: `CREATE INDEX CONCURRENTLY "IX__values__String_pattern_und_x_icu" ON _values USING gin ((_String COLLATE "und-x-icu") gin_trgm_ops) WHERE _String IS NOT NULL;`. Start-up logs a Warning while it is missing, and `redb.Postgres/sql/maintenance/string_collation_index.sql` builds it for any collation. The free provider reads no trigram index for a substring search, with or without the setting. SQLite folds ASCII only without it. Details: [COLLATION.md](https://github.com/redbase-app/redb/blob/main/COLLATION.md) of redb. |
 | `Tsak:Redb:CreateStringCollationIndex` | `false` | PostgreSQL Pro with the planner on: build the trigram index of `StringCollation` at start-up (`CREATE INDEX CONCURRENTLY`, minutes on a large `_values`) when the database has none. Under ctype `C` it serves ASCII patterns only. Does nothing without `AutoApplyDatabaseUpgrades` or on the free provider: one Warning. |
 | `Tsak:Redb:EnablePvtPrefilter` | `true` | Pro only, on all three providers (PostgreSQL, SQL Server, SQLite). Adds a cutting step before the pivot aggregate. It deliberately declines some query shapes — a nested `OR` under an `AND` is skipped because taking it would drop rows, not merely run slower. Tsak sets nothing here; the default is the one of `RedbServiceConfiguration`. |
 | `Tsak:Redb:EnsureCreated` | `true` for the unnamed instance, `false` for named ones | Create the schema at startup. Named instances assume the schema exists. |
@@ -105,7 +105,8 @@ are the ones to use inside `Cache`:
 | Key | Default | Notes |
 |---|---|---|
 | `Tsak:Auth:Enabled` | `false` | |
-| `Tsak:Auth:Secret` | — | |
+| `Tsak:Auth:BootstrapKey` | — | An API key in plain text, 16 characters or more. Setting it turns authentication on, whatever `Enabled` says, and makes the value an administrator key with the id `bootstrap`: the worker computes the hash. Removing it revokes that key in a redb store. See "The first API key" in [DEPLOYMENT.md](DEPLOYMENT.md). |
+| `Tsak:Auth:Secret` | — | The secret the key hashes are computed with. Without it and with `BootstrapKey` set, it is derived from the bootstrap key: changing that key then invalidates the keys issued through the API. |
 | `Tsak:Auth:Keys` | — | The key list. |
 | `Tsak:Auth:EnforceRoles` | `true` | |
 | `Tsak:Auth:RolelessKeysAreAdmin` | `false` | A key with no roles is denied rather than treated as admin. Fail-closed on purpose. |
@@ -117,8 +118,10 @@ are the ones to use inside `Cache`:
 | Key | Default | Notes |
 |---|---|---|
 | `Tsak:Web:Mode` | `standalone` | |
-| `Tsak:Web:StandaloneUrl` | `http://localhost:9090` | |
-| `Tsak:Web:Nodes` | — | Node list in cluster mode. |
+| `Tsak:Web:StandaloneUrl` | `http://localhost:9090` | The one worker of a standalone dashboard without `Nodes`. The dashboard calls it with `Tsak:Auth:BootstrapKey` when its own configuration has that setting. |
+| `Tsak:Web:Nodes` | — | Standalone mode: the workers the dashboard calls, each `{ Id, Url, ApiKey }`. Without it the dashboard calls `StandaloneUrl`. |
+| `Tsak:Web:NodeProbe:TimeoutSeconds` | `2` | Standalone mode: how long the dashboard waits for a node's `GET /api/health/live` before it shows the node as offline. |
+| `Tsak:Web:NodeProbe:CacheSeconds` | `5` | Standalone mode: how long the answer of that call is kept, so a page refresh does not call the node each time. |
 | `Tsak:Web:SchemaWaitSeconds` | `300` | Cluster mode: how long the dashboard waits at start for the redb schema, which the worker creates. Past the limit the start fails with a message naming the cause. `0` = no wait. |
 | `Tsak:Web:AdminLogin` | — | |
 | `Tsak:Web:AdminPasswordHash` | — | **Prefer this over `AdminPassword`.** A BCrypt hash (`$2a$`, `$2b$`, `$2y$`), verified in constant time. In cluster mode it is stored as the admin's password when the admin has none; wins over `AdminPassword`. |
@@ -183,6 +186,7 @@ work.
 
 | Key | Default | Notes |
 |---|---|---|
+| `Tsak:Metrics:ClusterReportIntervalSeconds` | `60` | Cluster nodes only: how often a node writes its metrics record to the redb store, where `GET /api/cluster/metrics`, `tsak cluster metrics` and the cluster dashboard read the records of all nodes. One record per node, overwritten in place; `0` turns the writing off. |
 | `Tsak:Metrics:Prometheus:Enabled` | `false` | |
 | `Tsak:Metrics:Prometheus:Port` | `9464` | |
 | `Tsak:Metrics:Prometheus:RequireAuth` | `false` | The scrape endpoint is open unless you say otherwise. |

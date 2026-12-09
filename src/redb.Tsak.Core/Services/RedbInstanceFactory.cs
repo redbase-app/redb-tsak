@@ -25,12 +25,16 @@ internal static class RedbInstanceFactory
     /// The host's registry of save interceptors: given, the instance runs the interceptors modules subscribed through
     /// their contexts, as the host's redb service does.
     /// </param>
+    /// <param name="onBootstrapFailure">
+    /// Told a failure of the schema bootstrap that leaves the instance handed out (it is logged as a warning here).
+    /// </param>
     /// <returns>Tuple of the service and its mini-container (caller must dispose container).</returns>
     public static (IRedbService Service, ServiceProvider Container) Create(
         string name,
         IDictionary<string, object?> config,
         ILogger? logger = null,
-        redb.Core.Interception.IRedbSaveInterceptorRegistry? saveInterceptorRegistry = null)
+        redb.Core.Interception.IRedbSaveInterceptorRegistry? saveInterceptorRegistry = null,
+        Action<Exception>? onBootstrapFailure = null)
     {
         var provider = GetString(config, "Provider");
         var connectionString = GetString(config, "ConnectionString");
@@ -81,9 +85,16 @@ internal static class RedbInstanceFactory
                 redbService.InitializeAsync(ensureCreated: true).GetAwaiter().GetResult();
                 logger?.LogInformation("Named redb '{Name}': schema initialized (EnsureCreated=true)", name);
             }
+            catch (Exception ex) when (IsStartRefusal(ex))
+            {
+                // The database refuses this start: the instance is not handed out, the caller reports it.
+                container.Dispose();
+                throw;
+            }
             catch (Exception ex)
             {
                 logger?.LogWarning(ex, "Named redb '{Name}': failed to ensure schema", name);
+                onBootstrapFailure?.Invoke(ex);
             }
         }
 
@@ -93,6 +104,14 @@ internal static class RedbInstanceFactory
 
         return (redbService, container);
     }
+
+    /// <summary>
+    /// A failure of the schema bootstrap after which the instance is not handed out: the database holds a schema newer
+    /// than this build serves (redb changed nothing and must not be used on it), or the schema lock was not released
+    /// (another process is still changing the schema, and this one did not get to check or synchronise it).
+    /// </summary>
+    internal static bool IsStartRefusal(Exception ex) =>
+        ex is redb.Core.Exceptions.RedbSchemaNewerException or redb.Core.Exceptions.RedbSchemaLockTimeoutException;
 
     private static void ConfigureProvider(RedbOptionsBuilder options, string provider, string connectionString, string name, bool isPro)
     {

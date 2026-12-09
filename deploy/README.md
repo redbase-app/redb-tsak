@@ -4,6 +4,11 @@ Ready-to-use manifests and configs for running and monitoring the Tsak Worker.
 
 ```
 deploy/
+├── docker/                      Docker Compose layouts of the published images, each with its .env example
+│   ├── compose.worker.yml       Worker alone (in-memory, or redb on Postgres: COMPOSE_PROFILES in .env)
+│   ├── compose.web.yml          The web panel alone, pointed at an existing worker (WORKER_ENDPOINT)
+│   ├── compose.full.yml         Worker + web panel + Postgres
+│   └── compose.stack.yml        Worker and web panel in one container (in-memory, or redb on Postgres: COMPOSE_PROFILES in .env)
 ├── k8s/                         Kubernetes manifests
 │   ├── deployment.yaml          Deployment (correct /api/health/* probes, metrics port, OTLP env)
 │   ├── service.yaml             Service (REST + /metrics on 9090)
@@ -117,7 +122,9 @@ kubectl apply -n redb -f deploy/k8s/deployment.yaml -f deploy/k8s/service.yaml
 kubectl apply -n redb -f deploy/k8s/servicemonitor.yaml
 ```
 
-Edit the image, `terminationGracePeriodSeconds` / `Tsak__Shutdown__TimeoutSeconds`, the Redb
+Edit the image, `terminationGracePeriodSeconds` / `RedbRoute__ShutdownTimeout` (the grace period must exceed
+deregistration plus one `ShutdownTimeout` per module context plus 30 s for `_system`: the contexts drain one after
+another; see the Tsak README, "Graceful termination"), the Redb
 connection (use a Secret), and the OTLP `Endpoint` (point at your in-cluster Jaeger collector)
 before applying.
 

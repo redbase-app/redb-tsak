@@ -36,7 +36,7 @@ public sealed class ModulePackage : IDisposable
     public List<Assembly> CompanionAssemblies { get; } = [];
 
     /// <summary>
-    /// XML route artifacts (Route-XML Ф5.1), read during <see cref="Open(byte[],string,DateTime,string[],ILogger,bool,bool,bool)"/>
+    /// XML route artifacts, read during <see cref="Open(byte[],string,DateTime,string[],ILogger,bool,bool,bool)"/>
     /// from the SAME verified bytes the signature gate checked — never re-read from disk.
     /// Order follows <see cref="ModuleManifest.Artifacts"/>. Empty for packages without artifacts.
     /// </summary>
@@ -94,7 +94,7 @@ public sealed class ModulePackage : IDisposable
         try
         {
             // Read once and open from the buffer — the same bytes a signature gate may have
-            // verified must be the bytes that get loaded (review 2026-09-02, К3: the old
+            // verified must be the bytes that get loaded (the old
             // verify-then-reopen let the file be swapped between the check and the load).
             var bytes = File.ReadAllBytes(tpkgPath);
             return Open(bytes, tpkgPath, File.GetLastWriteTimeUtc(tpkgPath), probePaths, logger, forceReload, collectible);
@@ -132,8 +132,7 @@ public sealed class ModulePackage : IDisposable
     /// Opens a .tpkg from an in-memory buffer (the caller verified these exact bytes).
     /// <paramref name="isolatedCompanions"/> loads companion DLLs into the package's own ALC
     /// instead of publishing them to the process-wide tracker — for staged validation, whose
-    /// probe must not leak a rejected package's dependencies into the Default ALC
-    /// (review 2026-09-02, С23).
+    /// probe must not leak a rejected package's dependencies into the Default ALC.
     /// </summary>
     public static ModulePackage? Open(
         byte[] packageBytes, string tpkgPath, DateTime lastWriteUtc,
@@ -259,7 +258,7 @@ public sealed class ModulePackage : IDisposable
                 logger?.LogInformation("Package {Name}: {EP} entry points, {Comp} companion DLLs loaded",
                     manifest.Name, package.LoadedAssemblies.Count, package.CompanionAssemblies.Count);
 
-            // XML route artifacts (Route-XML Ф5): read from the verified zip in manifest order,
+            // XML route artifacts: read from the verified zip in manifest order,
             // and extract the resources directory so file-references resolve to real paths.
             if (manifest.Artifacts.Count > 0)
                 package.ReadXmlArtifacts(zip, logger);
@@ -299,7 +298,7 @@ public sealed class ModulePackage : IDisposable
 
     private void ReadXmlArtifacts(ZipArchive zip, ILogger? logger)
     {
-        // The optional context.xml at the package root (Route-XML Ф5.1 layout): context-level
+        // The optional context.xml at the package root: context-level
         // sections — components, beans, onInit, package blocks like <redb> — applied by
         // XmlRouteModule BEFORE the route artifacts, from the same verified bytes.
         if (zip.GetEntry("context.xml") is { } contextEntry)
@@ -332,7 +331,7 @@ public sealed class ModulePackage : IDisposable
         // A per-INSTANCE directory, not a per-content one. Several ModulePackage instances of the
         // same file are alive at once by design (registry discovery + the hot-reload tracker + the
         // staged-validation probe), and a content-keyed path made them share one directory — the
-        // probe's Dispose deleted the resources out from under the live module (такт 5 E2E find).
+        // probe's Dispose deleted the resources out from under the live module.
         var root = Path.Combine(Path.GetTempPath(), "tsak-pkg",
             $"{Manifest.Name}-{Guid.NewGuid().ToString("N")[..16]}");
         Directory.CreateDirectory(root);

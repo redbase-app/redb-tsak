@@ -332,6 +332,7 @@ fields of `status` sum the contexts (`isStarted`: all started, `inStandbyMode`: 
 |---|---|---|
 | GET | `/api/cluster` | leader, epoch, membership, assignment state |
 | GET | `/api/cluster/nodes` | node list with heartbeats and `cordoned` flag |
+| GET | `/api/cluster/metrics` | the latest metrics record of every node of the group (CPU, memory, threads, contexts), read from the store: any node answers for all. A node writes its record every `Tsak:Metrics:ClusterReportIntervalSeconds` (60; `0` = off); `collectedAt` says how fresh it is |
 | POST | `/api/cluster/rebalance` | force a reassignment pass |
 | DELETE | `/api/cluster/nodes/{nodeId}` | evict a dead node from the registry |
 | POST | `/api/cluster/nodes/{nodeId}/cordon` | cordon a node — keeps current work, takes no new work, drains locks to peers |
@@ -370,7 +371,9 @@ Exists so the UI renders a screen with a single round-trip instead of six.
 ## 5. Authentication
 
 Auth is **opt-in**: `Tsak:Auth:Enabled` (default `false`). With it off, every endpoint is
-open — appropriate only for a private network or a local dev box.
+open — appropriate only for a private network or a local dev box. The shortest way to turn it
+on is `Tsak:Auth:BootstrapKey`: the value becomes an administrator key, and no other setting is
+needed (see "The first API key" in [DEPLOYMENT.md](DEPLOYMENT.md)).
 
 With it on, each request carries a key in either form:
 

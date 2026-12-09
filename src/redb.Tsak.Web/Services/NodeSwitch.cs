@@ -64,9 +64,10 @@ public static class NodeSwitch
         return group[((i + step) % group.Count + group.Count) % group.Count].NodeId;
     }
 
-    /// <summary>"3m ago", "2h ago", "4d ago": how long ago a down node was last heard of.</summary>
+    /// <summary>"3m ago", "2h ago", "4d ago": how long ago a down node was last heard of; "never" for one that never was.</summary>
     public static string Ago(DateTimeOffset at, DateTimeOffset now)
     {
+        if (at == default) return "never";
         var d = now - at;
         if (d < TimeSpan.FromMinutes(1)) return $"{Math.Max(0, (int)d.TotalSeconds)}s ago";
         if (d < TimeSpan.FromHours(1)) return $"{(int)d.TotalMinutes}m ago";

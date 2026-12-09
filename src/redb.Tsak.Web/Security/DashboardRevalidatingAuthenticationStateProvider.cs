@@ -5,7 +5,7 @@ using redb.Tsak.Web.Pro;
 namespace redb.Tsak.Web.Security;
 
 /// <summary>
-/// Circuit-side half of session revalidation (review 2026-09-02, В14). The cookie's
+/// Circuit-side half of session revalidation. The cookie's
 /// OnValidatePrincipal covers plain HTTP requests, but a live Blazor circuit fixes its
 /// AuthenticationState at connection time and never re-reads the cookie — so a deleted or
 /// demoted user would keep an open dashboard indefinitely. This provider re-resolves the

@@ -61,7 +61,7 @@ public sealed class RedbApiKeyStore : IApiKeyStore
     /// keys from Tsak:Auth:Keys. Serialized and latched only AFTER success — the old code set
     /// the flag first, so a concurrent first request skipped ahead to key lookups that could
     /// not see un-backfilled legacy rows, and one mid-seed exception disabled legacy keys
-    /// until restart (review 2026-09-02, В3).
+    /// until restart.
     /// </summary>
     private async Task EnsureSeededAsync(CancellationToken ct = default)
     {
@@ -81,11 +81,16 @@ public sealed class RedbApiKeyStore : IApiKeyStore
             foreach (var record in ApiKeyConfigReader.Read(_configuration, _logger))
             {
                 var existing = await GetByHashInternalAsync(record.KeyHash, ct);
-                if (existing is not null) continue;
+                // The bootstrap record follows its setting: set means active, so one revoked earlier (the
+                // setting was removed for a while, or it was revoked through the API) is stored again.
+                var reactivate = existing is { Revoked: true } && record.Id == AuthBootstrap.RecordId;
+                if (existing is not null && !reactivate) continue;
 
                 await SaveCoreAsync(record, ct);
                 _logger.LogInformation("Seeded API key '{Name}' (id={Id}) from config", record.Name, record.Id);
             }
+
+            await RevokeBootstrapKeyLeftBehindAsync();
 
             _seeded = true;
         }
@@ -93,6 +98,26 @@ public sealed class RedbApiKeyStore : IApiKeyStore
         {
             _seedLock.Release();
         }
+    }
+
+    /// <summary>
+    /// A stored <c>bootstrap</c> record whose setting is gone is revoked: the key of a removed
+    /// <c>Tsak:Auth:BootstrapKey</c> must not stay valid in the database.
+    /// </summary>
+    private async Task RevokeBootstrapKeyLeftBehindAsync()
+    {
+        if (AuthBootstrap.Key(_configuration) is not null) return;
+
+        using var scope = _scopeFactory.CreateScope();
+        var redb = scope.ServiceProvider.GetRequiredService<IRedbService>();
+        var obj = await redb.GetByUniqueAsync<ApiKeyProps>(p => p.Id, AuthBootstrap.RecordId);
+        if (obj?.Props is null || obj.Props.Revoked) return;
+
+        obj.Props.Revoked = true;
+        obj.value_long = 1;
+        await redb.SaveAsync(obj);
+        _logger.LogWarning(
+            "{Setting} is no longer set: the stored key '{Id}' is revoked", AuthBootstrap.KeyName, AuthBootstrap.RecordId);
     }
 
     /// <summary>
@@ -170,12 +195,11 @@ public sealed class RedbApiKeyStore : IApiKeyStore
         }
         catch (RedbUniqueViolationException uve) when (uve.Kind == RedbUniqueViolationKind.Property)
         {
-            // First-class discrimination since BR-8 closed: an ObjectKey race is retried by the
+            // First-class discrimination by the core: an ObjectKey race is retried by the
             // core itself, so what reaches us classified as Property is the [RedbUnique] Id
             // index — the id already exists under a DIFFERENT hash, i.e. key rotation (same id,
             // new secret in config). Update the id's record in place — the row swaps its hash
-            // key; pre-fix this threw into the auth path and the rotated key never worked
-            // (review 2026-09-02, К5).
+            // key; pre-fix this threw into the auth path and the rotated key never worked.
             var existing = string.IsNullOrEmpty(record.Id)
                 ? null
                 : await redb.GetByUniqueAsync<ApiKeyProps>(p => p.Id, record.Id);
@@ -192,7 +216,7 @@ public sealed class RedbApiKeyStore : IApiKeyStore
     public async Task<bool> RevokeAsync(string id, CancellationToken ct = default)
     {
         // Revocation of a legacy key depends on the backfill having stamped Props.Id — this was
-        // the one method that skipped the ensure step (review 2026-09-02, С8).
+        // the one method that skipped the ensure step.
         await EnsureSeededAsync(ct);
         using var scope = _scopeFactory.CreateScope();
         var redb = scope.ServiceProvider.GetRequiredService<IRedbService>();

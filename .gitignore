@@ -20,6 +20,8 @@ appsettings.Local.json
 *.key
 *.pfx
 DEPLOYMENT_SECRETS.md
+# the .env a user copies from deploy/docker/compose.*.env.example
+.env
 
 # Tsak runtime artifacts
 src/**/Libs/

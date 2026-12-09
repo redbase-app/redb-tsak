@@ -9,7 +9,7 @@ namespace redb.Tsak.Core.Contracts;
 /// and <see cref="GetByPrefixAsync"/> alike, on every implementation. The rule lives here on the
 /// interface (owner decision 2026-09-02): before that the redb store was ordinal while the
 /// in-memory default folded case, so code developed standalone silently changed behavior when
-/// deployed clustered (review 2026-09-02, С7). Very long keys may be stored in a normalized
+/// deployed clustered. Very long keys may be stored in a normalized
 /// deterministic form; round-tripping through <see cref="GetByPrefixAsync"/> returns the stored
 /// form.
 /// </para>

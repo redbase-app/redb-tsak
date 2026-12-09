@@ -1,5 +1,5 @@
 @page "/node/{NodeId}/logs"
-@* Operator tier: matches the worker API (LogsController — log bodies may carry payload fragments; review 2026-09-02 В13). *@
+@* Operator tier: matches the worker API (LogsController — log bodies may carry payload fragments). *@
 @attribute [Authorize(Policy = "Operator")]
 @inject INodeClientProvider NodeProvider
 @inject ILogger<Logs> Log
@@ -207,7 +207,7 @@ else
 
     private PeriodicTimer? _timer;
     private CancellationTokenSource? _cts;
-    // Component-scoped token: API calls abort when the component is disposed (navigated away) (4.9).
+    // Component-scoped token: API calls abort when the component is disposed (navigated away).
     // Guard the disposed state — reading _cts.Token after Dispose throws ObjectDisposedException; a call
     // that started before Dispose already holds the (now-cancelled) token, so returning None here is safe.
     private CancellationToken Ct
@@ -221,7 +221,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         // _cts BEFORE the initial load — a component disposed mid-load must not start an
-        // unstoppable orphan poll loop afterwards (review 2026-09-02, С19).
+        // unstoppable orphan poll loop afterwards.
         _cts = new CancellationTokenSource();
         _activeTab = QueryState.OneOf(TabQuery, Tabs, "live");
         _levelFilter = QueryState.OneOf(LevelQuery, Levels, "");

@@ -17,7 +17,7 @@ public interface ITsakModuleRegistry
 
     /// <summary>
     /// Discovers modules in assemblies at the specified paths.
-    /// Scans for ITsakModule implementations, InitRoute.main() conventions, and IRouteBuilder subclasses.
+    /// Scans for ITsakModule implementations and InitRoute.main() conventions.
     /// </summary>
     /// <param name="assemblyPaths">Directory paths to scan for DLL files.</param>
     /// <returns>Number of modules discovered.</returns>

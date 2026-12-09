@@ -41,8 +41,7 @@ public class TsakModuleProps
 /// this cluster saves the module; removing a module removes that old record too.
 /// <c>value_string</c> still mirrors the name for dashboard visibility.
 /// Every operation awaits a one-time ensure step (scheme sync + legacy backfill), so hosts
-/// without TsakHostedService and reads racing its startup see pre-V4 rows
-/// (review 2026-09-02, В4).
+/// without TsakHostedService and reads racing its startup see pre-V4 rows.
 /// </summary>
 public class RedbTsakModuleStore : ITsakModuleStore
 {
@@ -110,7 +109,7 @@ public class RedbTsakModuleStore : ITsakModuleStore
         var props = ToProps(record);
         props.ClusterName = _clusterName;
 
-        // The Remove+Save+Save interleave (review С2) is covered by the core since BR-8 closed:
+        // The Remove+Save+Save interleave is covered by the core:
         // SaveByUniqueAsync retries an ObjectKey race onto the current winner itself.
         await redb.SaveByUniqueAsync(new RedbObject<TsakModuleProps>
         {

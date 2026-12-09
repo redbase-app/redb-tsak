@@ -1,0 +1,76 @@
+# redb.Tsak Full deployment — separate Worker + Web + Postgres
+#
+# Usage:
+#   cp compose.full.env.example .env
+#   docker compose -f compose.full.yml up -d
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: redb-tsak-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-tsak}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME:-redb}
+    volumes:
+      - tsak_pgdata:/var/lib/postgresql/data
+    networks:
+      - tsak_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-tsak} -d ${DB_NAME:-redb}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    image: ghcr.io/redbase-app/redb-tsak-worker:${TSAK_VERSION:-latest}
+    container_name: redb-tsak-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${WORKER_PORT:-9090}:9090"
+    environment:
+      ASPNETCORE_URLS: http://+:9090
+      Tsak__Storage__Type: Redb
+      Tsak__Redb__Provider: postgres
+      Tsak__Redb__UsePro: "true"
+      # The scheduler keeps its jobs in the same Postgres database: clustered mode lets a second worker share it.
+      Quartz__quartz.jobStore.clustered: "true"
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Username=${DB_USER:-tsak};Password=${DB_PASSWORD};Database=${DB_NAME:-redb};Pooling=true
+      # API key check: TSAK_API_KEY (16+ characters) turns it on and is the administrator key; empty leaves it off.
+      Tsak__Auth__BootstrapKey: ${TSAK_API_KEY:-}
+      # Optional: the secret the hashes of keys issued through the API are computed with. Set it to keep those keys
+      # valid when TSAK_API_KEY changes; empty derives it from TSAK_API_KEY.
+      Tsak__Auth__Secret: ${TSAK_AUTH_SECRET:-}
+    volumes:
+      - tsak_logs:/app/Logs
+    networks:
+      - tsak_net
+
+  web:
+    image: ghcr.io/redbase-app/redb-tsak-web:${TSAK_VERSION:-latest}
+    container_name: redb-tsak-web
+    restart: unless-stopped
+    depends_on:
+      - worker
+    ports:
+      - "${WEB_PORT:-8085}:8085"
+    environment:
+      ASPNETCORE_URLS: http://+:8085
+      # The panel reaches its worker through Tsak:Web:Nodes[] (Id, Url, ApiKey); the key travels only with a node entry.
+      Tsak__Web__Mode: standalone
+      Tsak__Web__Nodes__0__Id: worker
+      Tsak__Web__Nodes__0__Url: http://worker:9090
+      Tsak__Web__Nodes__0__ApiKey: ${TSAK_API_KEY:-}
+    networks:
+      - tsak_net
+
+volumes:
+  tsak_logs:
+  tsak_pgdata:
+
+networks:
+  tsak_net:

@@ -8,7 +8,7 @@ using redb.Tsak.Core.Contracts;
 namespace redb.Tsak.Core.Modules;
 
 /// <summary>
-/// The third module convention (Route-XML Ф5.2): XML route artifacts from the package manifest,
+/// The third module convention: XML route artifacts from the package manifest,
 /// loaded into the context through the standard <see cref="XmlRouteLoader"/> — which registers
 /// routes via <c>AddRoutes</c> by construction, so the issue #3 trap (routes silently never
 /// compiling) cannot recur. Bean type names resolve package-first (entry-point ALC, then
@@ -60,7 +60,7 @@ public sealed class XmlRouteModule : ITsakModule, IEmbeddedConfigModule
                 $"{context?.GetType().FullName ?? "null"}.");
         }
 
-        // Fail fast on missing configuration (Ф5.4 / эскиз 11 §1.4): every key the manifest
+        // Fail fast on missing configuration: every key the manifest
         // requires must have a value in the MERGED context configuration — which the
         // coordinator has already written into the context's properties before Initialize.
         // Owner decision 2026-09-03: module-isolated failure — this module faults, its routes

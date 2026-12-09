@@ -6,7 +6,7 @@ namespace redb.Tsak.Worker;
 /// BCL-only entry hook, invoked as the FIRST statement of the process (see Program.cs), BEFORE
 /// any redb.* type is touched. Installs the shared-layer resolver and preloads the redb.*
 /// framework assemblies from <c>Libs/shared</c> so they can be removed from the application bin
-/// (stage B2) and delivered as swappable patch DLLs. See <c>docs/SHARED_RUNTIME_PLAN.md</c>.
+/// and delivered as swappable patch DLLs.
 /// <para>
 /// This class must reference ONLY BCL and <see cref="SharedRuntime"/> (itself BCL-only). It must
 /// NOT touch any redb.Core/redb.Route type, or those assemblies would load before the resolver

@@ -7,7 +7,7 @@ using Serilog;
 
 // FIRST statement of the process: install the shared-layer resolver and preload the redb.*
 // framework BEFORE any redb.* type is touched. Keep this above everything else. See
-// SharedRuntimeBootstrap / docs/SHARED_RUNTIME_PLAN.md.
+// SharedRuntimeBootstrap.
 SharedRuntimeBootstrap.InstallEarly();
 
 StartupBanner.Print();

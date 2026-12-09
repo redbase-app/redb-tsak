@@ -16,13 +16,13 @@ public sealed class TsakApiClient : ITsakApiClient
     /// <summary>
     /// Default timeout for log-file downloads. The server buffers the whole file into a ZIP before
     /// responding, so a large file can take far longer than <see cref="DefaultTimeout"/> — a dedicated,
-    /// longer deadline avoids cutting the download mid-flight (review item 4.9).
+    /// longer deadline avoids cutting the download mid-flight.
     /// </summary>
     public static readonly TimeSpan DefaultDownloadTimeout = TimeSpan.FromMinutes(5);
 
     private readonly HttpClient _http;
     // Separate client for downloads: the shared 5s HttpClient.Timeout is global and cannot be widened
-    // per-call, so log-file downloads use their own client with a longer timeout (4.9).
+    // per-call, so log-file downloads use their own client with a longer timeout.
     private readonly HttpClient _downloadHttp;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -44,7 +44,7 @@ public sealed class TsakApiClient : ITsakApiClient
     /// <param name="downloadTimeout">
     /// Optional timeout for log-file downloads (the dedicated download client). Defaults to
     /// <see cref="DefaultDownloadTimeout"/> (5 min). Independent of <paramref name="timeout"/> so large
-    /// downloads are not cut by the short default request timeout (review item 4.9).
+    /// downloads are not cut by the short default request timeout.
     /// </param>
     public TsakApiClient(string baseUrl, string? apiKey = null, TimeSpan? timeout = null, TimeSpan? downloadTimeout = null)
     {
@@ -104,6 +104,20 @@ public sealed class TsakApiClient : ITsakApiClient
     {
         var response = await _http.GetAsync("api/cluster/nodes", ct);
         return await ReadAsync<ClusterNodesResponse>(response, ct);
+    }
+
+    /// <summary>
+    /// The latest metrics record of every node of the answering node's cluster group
+    /// (<c>GET /api/cluster/metrics</c>).
+    /// </summary>
+    /// <remarks>
+    /// A member of this class only: <see cref="ITsakApiClient"/> gains it with the next major version, so that
+    /// existing implementations of the interface keep compiling.
+    /// </remarks>
+    public async Task<ClusterMetricsResponse> GetClusterMetricsAsync(CancellationToken ct = default)
+    {
+        var response = await _http.GetAsync("api/cluster/metrics", ct);
+        return await ReadAsync<ClusterMetricsResponse>(response, ct);
     }
 
     /// <inheritdoc />
@@ -400,7 +414,7 @@ public sealed class TsakApiClient : ITsakApiClient
     public async Task<byte[]> DownloadLogFileAsync(string filename, CancellationToken ct = default)
     {
         // Use the dedicated download client (longer timeout) so a large log ZIP is not cut by the 5s
-        // default request timeout (4.9). The caller's token still aborts the transfer (e.g. the browser
+        // default request timeout. The caller's token still aborts the transfer (e.g. the browser
         // cancelling the download flows through as HttpContext.RequestAborted).
         var response = await _downloadHttp.GetAsync(
             $"api/logs/files/{Uri.EscapeDataString(filename)}", ct);

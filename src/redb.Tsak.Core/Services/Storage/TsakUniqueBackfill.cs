@@ -8,7 +8,7 @@ namespace redb.Tsak.Core.Services.Storage;
 
 /// <summary>
 /// One-time V4 migration pass: stamps <c>ValueUnique</c> onto rows written by pre-key
-/// versions of Tsak (docs/V4/UNIQUE_STORAGE_REFACTORING_PLAN.md, Ф7). A NULL key sits
+/// versions of Tsak. A NULL key sits
 /// outside the partial unique index, so without this pass legacy rows would coexist with
 /// keyed ones and escape the "one record per key" guarantee. Idempotent: rows that
 /// already carry a key are never touched, a second run is a single server-side probe.
@@ -42,7 +42,7 @@ public static class TsakUniqueBackfill
         ILogger logger,
         Action<RedbObject<TProps>>? amend = null) where TProps : class, new()
     {
-        // Post-migration fast path (review 2026-09-02, Q4): one probe of the partial index
+        // Post-migration fast path: one probe of the partial index
         // instead of hydrating the whole scheme on every process start — this pass sits on
         // startup-critical paths (leader election's first lock acquire included).
         var hasLegacy = await redb.Query<TProps>()
@@ -51,8 +51,7 @@ public static class TsakUniqueBackfill
             .ConfigureAwait(false);
         if (!hasLegacy) return;
 
-        // Transient deadlocks in the stamp/delete sweep must not abort node startup
-        // (review 2026-09-02, С4; plan Ф7.1 required the retry from the start).
+        // Transient deadlocks in the stamp/delete sweep must not abort node startup.
         await DeadlockRetryHelper.ExecuteWithRetryAsync(
             () => RunCoreAsync(redb, computeKey, duplicates, logger, amend)).ConfigureAwait(false);
     }
@@ -120,8 +119,8 @@ public static class TsakUniqueBackfill
                 {
                     // The violation came from a DIFFERENT unique index (e.g. an amend-stamped
                     // [RedbUnique] Props field). These rows are NOT duplicates of each other's
-                    // object key — deleting them would destroy live data (review 2026-09-02, К4:
-                    // pre-V4 api-key rotation left two hashes sharing one note; the second row is
+                    // object key — deleting them would destroy live data
+                    // (pre-V4 api-key rotation left two hashes sharing one note; the second row is
                     // the CURRENT credential). Keep everything, report loudly, move on.
                     logger.LogCritical(ex,
                         "{Scheme}: stamping key '{Key}' violated a different unique index ({Where}) — "
@@ -140,8 +139,8 @@ public static class TsakUniqueBackfill
                 catch (RedbUniqueKeyValueException ex)
                 {
                     // The computed key breaks a core constraint (e.g. longer than 440 chars).
-                    // A data problem in one row must not crash node startup (review 2026-09-02,
-                    // В8) — leave the group unkeyed and report it.
+                    // A data problem in one row must not crash node startup:
+                    // leave the group unkeyed and report it.
                     logger.LogCritical(ex,
                         "{Scheme}: key for legacy row {Id} is not storable ({Message}) — row left unkeyed",
                         typeof(TProps).Name, winner.id, ex.Message);
@@ -174,9 +173,8 @@ public static class TsakUniqueBackfill
     /// <summary>
     /// True only when the violation is confidently attributable to the OBJECT key index
     /// (<c>_objects._value_unique</c>) — first-class via <see cref="RedbUniqueViolationException.Kind"/>
-    /// since BR-8 closed (the old heuristic parsed constraint names and driver text). An UNKNOWN
-    /// source answers false: the destructive claimed-concurrently path must never run on a guess
-    /// (review 2026-09-02, К4).
+    /// (the old heuristic parsed constraint names and driver text). An UNKNOWN
+    /// source answers false: the destructive claimed-concurrently path must never run on a guess.
     /// </summary>
     internal static bool IsObjectKeyViolation(RedbUniqueViolationException ex) =>
         ex.Kind == RedbUniqueViolationKind.ObjectKey;

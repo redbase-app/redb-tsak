@@ -1,5 +1,6 @@
 # redb.Tsak Worker — Service
-# Exposes the REST API (9090) and the Prometheus metrics port (9464).
+# Exposes the REST API port (9090). Prometheus metrics are served on the same port at /metrics;
+# the exporter's own listener (9464) is bound to loopback inside the pod and is not exposed.
 apiVersion: v1
 kind: Service
 metadata:

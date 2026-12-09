@@ -9,7 +9,7 @@
 @using Microsoft.AspNetCore.Authorization
 @* Every page requires an authenticated user. AuthorizeRouteView enforces ONLY the [Authorize]
    metadata declared on the routed page itself — without this line it is a no-op and the whole
-   dashboard renders anonymously (review 2026-09-02, К1). Login.razor opts out via
+   dashboard renders anonymously. Login.razor opts out via
    [AllowAnonymous]; pages needing a higher tier add [Authorize(Policy = ...)] on top. *@
 @attribute [Authorize]
 @using Microsoft.JSInterop

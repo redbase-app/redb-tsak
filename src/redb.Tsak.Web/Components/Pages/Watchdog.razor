@@ -200,7 +200,7 @@ else
 
     private PeriodicTimer? _timer;
     private CancellationTokenSource? _cts;
-    // Component-scoped token: API calls abort when the component is disposed (navigated away) (4.9).
+    // Component-scoped token: API calls abort when the component is disposed (navigated away).
     // Guard the disposed state — reading _cts.Token after Dispose throws ObjectDisposedException; a call
     // that started before Dispose already holds the (now-cancelled) token, so returning None here is safe.
     private CancellationToken Ct
@@ -211,7 +211,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         // _cts BEFORE the initial load — a component disposed mid-load must not start an
-        // unstoppable orphan poll loop afterwards (review 2026-09-02, С19).
+        // unstoppable orphan poll loop afterwards.
         _cts = new CancellationTokenSource();
         await LoadData();
         if (!_cts.IsCancellationRequested)

@@ -30,7 +30,7 @@ When filing an issue include:
 - **Deployment mode**: `InMemory` / `Redb:Postgres` / `Redb:MSSql` / Cluster
 - **.NET version**: `dotnet --version`
 - **Minimal reproduction**:
-  - Relevant `appsettings.json` excerpt (no credentials — see DEPLOYMENT_SECRETS.md)
+  - Relevant `appsettings.json` excerpt (no credentials: mask connection string passwords, `Tsak:Auth:Secret` and API keys)
   - The `tsak` CLI command or REST call that triggers the bug
   - The module code (stripped down) if module loading is involved
 - **Expected behavior**

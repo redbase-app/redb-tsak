@@ -1,4 +1,5 @@
 @page "/cluster"
+@using System.Globalization
 @inject INodeClientProvider NodeProvider
 @inject ILogger<Cluster> Log
 @inject NavigationManager Nav
@@ -28,7 +29,7 @@ else
     @foreach (var group in _topology.Groups)
     {
         var groupNodes = _topology.Nodes.Where(n => n.GroupName == group.GroupName).ToList();
-        // Leadership is per group (review 2026-09-02, С14): the old single Leader field showed an
+        // Leadership is per group: the old single Leader field showed an
         // arbitrary group's leader star on every section.
         var leader = _topology.Leaders.GetValueOrDefault(group.GroupName);
 
@@ -112,6 +113,47 @@ else
         </div>
     }
 
+    <div class="card" style="margin-bottom: var(--space-4);">
+        <div class="card-header">
+            <span class="card-title">Node metrics</span>
+            <span class="text-sm text-secondary">the latest record each node wrote to the store</span>
+        </div>
+        <TsakGrid Items="_metrics" T="ClusterNodeMetrics">
+            <EmptyContent>
+                <p class="text-tertiary text-sm" style="padding: var(--space-2) 0;">
+                    No node has written a metrics record yet. A node writes one every
+                    <code>Tsak:Metrics:ClusterReportIntervalSeconds</code> (60 by default; 0 turns it off).
+                </p>
+            </EmptyContent>
+            <HeaderContent>
+                <th>Node ID</th>
+                <th>Group</th>
+                <th>CPU</th>
+                <th>Host CPU</th>
+                <th>Memory</th>
+                <th>Heap</th>
+                <th>Threads</th>
+                <th>Contexts</th>
+                <th>Module contexts</th>
+                <th>Collected</th>
+            </HeaderContent>
+            <RowContent>
+                <td class="mono text-sm">@context.NodeId</td>
+                <td>@context.GroupName</td>
+                <td class="text-sm">@context.CpuProcess.ToString("0.0", CultureInfo.InvariantCulture) %</td>
+                <td class="text-sm">@context.CpuSystem.ToString("0.0", CultureInfo.InvariantCulture) %</td>
+                <td class="text-sm">@context.MemoryWorkingSetMb.ToString("0", CultureInfo.InvariantCulture) MB</td>
+                <td class="text-sm">@context.MemoryGcMb.ToString("0", CultureInfo.InvariantCulture) MB</td>
+                <td class="text-sm">@context.ActiveThreads</td>
+                <td class="text-sm">@context.ContextsRunning / @context.ContextCount running</td>
+                <td class="text-sm">
+                    @context.ModuleContextsAlive alive@(context.OrphanedModuleContexts > 0 ? $", {context.OrphanedModuleContexts} orphaned" : "")
+                </td>
+                <td class="text-sm">@FormatAgo(context.CollectedAt)</td>
+            </RowContent>
+        </TsakGrid>
+    </div>
+
     @if (_topology.Assignments.Count > 0)
     {
         <div class="card">
@@ -142,6 +184,7 @@ else
 
 @code {
     private ClusterTopology? _topology;
+    private IReadOnlyList<ClusterNodeMetrics> _metrics = [];
     private TsakConfirmDialog? _confirm;
 
     private PeriodicTimer? _timer;
@@ -150,9 +193,10 @@ else
     protected override async Task OnInitializedAsync()
     {
         // _cts BEFORE the initial load — a component disposed mid-load must not start an
-        // unstoppable orphan poll loop afterwards (review 2026-09-02, С19).
+        // unstoppable orphan poll loop afterwards.
         _cts = new CancellationTokenSource();
         _topology = await NodeProvider.LoadTopologyAsync();
+        _metrics = await NodeProvider.LoadNodeMetricsAsync();
         if (!_cts.IsCancellationRequested)
             _ = PollLoop(_cts.Token);
     }
@@ -163,6 +207,7 @@ else
         return PollLoops.RunAsync(_timer, ct, Log, async () =>
         {
             _topology = await NodeProvider.LoadTopologyAsync(forceRefresh: true);
+            _metrics = await NodeProvider.LoadNodeMetricsAsync();
             await InvokeAsync(StateHasChanged);
         });
     }
@@ -170,6 +215,7 @@ else
     private async Task Refresh()
     {
         _topology = await NodeProvider.LoadTopologyAsync(forceRefresh: true);
+        _metrics = await NodeProvider.LoadNodeMetricsAsync();
     }
 
     private void NavigateToNode(string nodeId) => Nav.NavigateTo($"node/{nodeId}");
@@ -192,6 +238,7 @@ else
 
     private static string FormatAgo(DateTimeOffset timestamp)
     {
+        if (timestamp == default) return "never";
         var diff = DateTimeOffset.UtcNow - timestamp;
         if (diff.TotalSeconds < 60) return $"{(int)diff.TotalSeconds}s ago";
         if (diff.TotalMinutes < 60) return $"{(int)diff.TotalMinutes}m ago";

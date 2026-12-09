@@ -120,7 +120,7 @@ public sealed class RouteWatchdogService : BackgroundService
         var suspectedThreshold = TimeSpan.FromMinutes(_options.SuspectedThresholdMinutes);
         var hungThreshold = TimeSpan.FromMinutes(_options.HungThresholdMinutes);
         var newAlerts = new List<WatchdogAlert>();
-        // One restart per context per scan (review 2026-09-02, С20): ten hung exchanges used to
+        // One restart per context per scan: ten hung exchanges used to
         // trigger ten back-to-back stop/start cycles of the same context within a single scan,
         // repeatedly killing freshly arrived in-flight work.
         var restartedThisScan = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -166,7 +166,7 @@ public sealed class RouteWatchdogService : BackgroundService
                     });
 
                     if (_options.AutoRestartHungRoutes && !ct.IsCancellationRequested
-                        && contextName != "_system" // never auto-restart the management API context (С20)
+                        && contextName != "_system" // never auto-restart the management API context
                         && restartedThisScan.Add(contextName))
                     {
                         await TryAutoRestartRouteAsync(contextName, inflight.RouteId, ct);
@@ -259,7 +259,7 @@ public sealed class RouteWatchdogService : BackgroundService
         catch (OperationCanceledException)
         {
             // The per-restart timeout elapsed — possibly BETWEEN the stop and the start, leaving
-            // the context down (review 2026-09-02, С20). Try to bring it back once, unbounded by
+            // the context down. Try to bring it back once, unbounded by
             // the elapsed budget; a context left stopped is worse than a slow start.
             _logger.LogError(
                 "Auto-restart of context {Context} timed out after {Timeout}s — attempting a recovery start",

@@ -1,0 +1,29 @@
+# redb.Tsak Web — example deployment (Web only)
+#
+# Usage:
+#   cp compose.web.env.example .env
+#   docker compose -f compose.web.yml up -d
+
+services:
+  web:
+    image: ghcr.io/redbase-app/redb-tsak-web:${TSAK_VERSION:-latest}
+    container_name: redb-tsak-web
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8085}:8085"
+    environment:
+      ASPNETCORE_URLS: http://+:8085
+      # The panel reaches its worker through Tsak:Web:Nodes[] (Id, Url, ApiKey); the key travels only with a node entry.
+      Tsak__Web__Mode: standalone
+      Tsak__Web__Nodes__0__Id: worker
+      Tsak__Web__Nodes__0__Url: ${WORKER_ENDPOINT:-http://host.docker.internal:9090}
+      Tsak__Web__Nodes__0__ApiKey: ${TSAK_API_KEY:-}
+    # host.docker.internal, the default WORKER_ENDPOINT host, exists on Docker Desktop only; this line gives it to
+    # Docker Engine on Linux too, so a worker published on the same host is reachable.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - tsak_net
+
+networks:
+  tsak_net:

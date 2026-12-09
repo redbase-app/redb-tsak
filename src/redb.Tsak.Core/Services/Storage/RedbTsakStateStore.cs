@@ -37,13 +37,12 @@ public class TsakStateProps
 /// by prefix — until this cluster writes the key; removing a key removes that old entry too, so
 /// the old value never comes back. Keys come back from <see cref="GetByPrefixAsync"/> in caller form.
 /// Keys are normalized with <see cref="RedbUniqueKey.Normalize"/> (440-cap of the key column;
-/// caller keys embed context/route ids and carry no length contract — review 2026-09-02, В8).
+/// caller keys embed context/route ids and carry no length contract).
 /// <c>value_string</c> still mirrors the raw key (truncated to its own cap) for visibility.
 /// Prefix search is server-side and case-sensitive ordinal (owner decision 2026-09-02); the
 /// contract note lives on <see cref="ITsakStateStore"/>.
 /// Every operation awaits a one-time ensure step (scheme sync + legacy-key backfill), so a
-/// host without TsakHostedService — or a read racing its startup — still sees pre-V4 rows
-/// (review 2026-09-02, В4).
+/// host without TsakHostedService — or a read racing its startup — still sees pre-V4 rows.
 /// </summary>
 public class RedbTsakStateStore : ITsakStateStore
 {
@@ -86,7 +85,7 @@ public class RedbTsakStateStore : ITsakStateStore
         var redb = scope.ServiceProvider.GetRequiredService<IRedbService>();
 
         var stored = KeyOf(key);
-        // The Remove+Set+Set interleave (review С2) is covered by the core since BR-8 closed:
+        // The Remove+Set+Set interleave is covered by the core:
         // SaveByUniqueAsync retries an ObjectKey race — including "the resolved row was deleted
         // and the key re-created" — onto the current winner itself.
         await redb.SaveByUniqueAsync(new RedbObject<TsakStateProps>
@@ -122,9 +121,12 @@ public class RedbTsakStateStore : ITsakStateStore
         using var scope = _scopeFactory.CreateScope();
         var redb = scope.ServiceProvider.GetRequiredService<IRedbService>();
 
-        // Indexed PREFILTER, not the final answer: LIKE is case-insensitive on SQLite (and a
+        // Server-side PREFILTER, not the final answer: LIKE is case-insensitive on SQLite (and a
         // CI-collation MSSQL), so it may return a superset there — the ordinal re-checks below
-        // make the case-sensitive contract hold on every provider (BR-6 contract). Metacharacters
+        // make the case-sensitive contract hold on every provider (BR-6 contract). The prefix is an
+        // index condition on SQL Server only; on PostgreSQL with a non-C database collation and on
+        // SQLite the index (_id_scheme, _value_unique) narrows to the scheme and the prefix is a
+        // filter over its rows — cheap while the scheme holds hundreds of keys. Metacharacters
         // in the prefix are safe since BR-7 closed: the core treats StartsWith operands as
         // literals on all providers, so the old full-load fallback is gone.
         var scopedPrefix = _keyPrefix + prefix;

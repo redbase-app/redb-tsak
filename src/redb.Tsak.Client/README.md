@@ -66,7 +66,7 @@ services.AddSingleton<ITsakApiClient>(_ =>
 
 ```csharp
 // Create a key
-var created = await client.CreateApiKeyAsync("ci-bot", roles: ["readonly"]);
+var created = await client.CreateApiKeyAsync("ci-bot", roles: ["viewer"]);
 Console.WriteLine(created.Key); // Print raw key — not returned again
 
 // List keys

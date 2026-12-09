@@ -52,8 +52,10 @@ No database, no redb store — the dashboard talks to worker nodes over HTTP usi
 | `Nodes` | `array` | — | List of worker nodes to connect to. |
 | `Nodes[].Id` | `string` | `node-{n}` | Unique node identifier. Auto-generated if omitted. |
 | `Nodes[].Url` | `string` | — | Worker API base URL (e.g. `http://localhost:9090`). **Required.** |
-| `Nodes[].ApiKey` | `string` | — | API key for authenticating with the worker. Must match the worker's `Tsak:Api:Key`. |
-| `StandaloneUrl` | `string` | `http://localhost:9090` | Legacy fallback — used only if `Nodes` array is absent. Single-node shortcut. |
+| `Nodes[].ApiKey` | `string` | — | A raw API key of the worker: one the worker issued, or one whose hash is in the worker's `Tsak:Auth:Keys`. |
+| `StandaloneUrl` | `string` | `http://localhost:9090` | Legacy fallback — used only if `Nodes` array is absent. Single-node shortcut. The dashboard calls it with `Tsak:Auth:BootstrapKey` when its own configuration has that setting, as in the stack image. |
+| `NodeProbe:TimeoutSeconds` | `int` | `2` | How long the dashboard waits for a node's `GET /api/health/live`. A node that does not answer in time is shown as offline, with the reason. |
+| `NodeProbe:CacheSeconds` | `int` | `5` | How long the answer is kept before the node is called again. |
 
 **Example:**
 

@@ -243,7 +243,7 @@ else if (_topology is not null)
     private bool _donutDrawn;
     private PeriodicTimer? _timer;
     private CancellationTokenSource? _cts;
-    // Component-scoped token: API calls abort when the component is disposed (navigated away) (4.9).
+    // Component-scoped token: API calls abort when the component is disposed (navigated away).
     // Guard the disposed state — reading _cts.Token after Dispose throws ObjectDisposedException; a call
     // that started before Dispose already holds the (now-cancelled) token, so returning None here is safe.
     private CancellationToken Ct
@@ -269,7 +269,7 @@ else if (_topology is not null)
             _selectedClient = string.IsNullOrEmpty(value) ? null : NodeProvider.GetClient(value);
             // Drop the previous node's snapshot immediately and re-render when the new one lands —
             // otherwise the cards showed the OLD node's numbers under the NEW node's label for up
-            // to a poll interval (review 2026-09-02, С26).
+            // to a poll interval.
             _dashboard = null;
             _ = InvokeAsync(async () =>
             {
@@ -282,7 +282,7 @@ else if (_topology is not null)
     protected override async Task OnInitializedAsync()
     {
         // _cts BEFORE the initial load — a component disposed mid-load must not start an
-        // unstoppable orphan poll loop afterwards (review 2026-09-02, С19).
+        // unstoppable orphan poll loop afterwards.
         _cts = new CancellationTokenSource();
         await LoadData();
         if (!_cts.IsCancellationRequested)
@@ -382,6 +382,7 @@ else if (_topology is not null)
 
     private static string FormatAgo(DateTimeOffset timestamp)
     {
+        if (timestamp == default) return "never";
         var diff = DateTimeOffset.UtcNow - timestamp;
         if (diff.TotalSeconds < 60) return $"{(int)diff.TotalSeconds}s ago";
         if (diff.TotalMinutes < 60) return $"{(int)diff.TotalMinutes}m ago";

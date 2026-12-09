@@ -6,7 +6,7 @@ namespace redb.Tsak.Core.Modules;
 /// Manifest embedded in a .tpkg package (manifest.json).
 /// Package metadata: Name, Version (informational for logs), EntryPoints, Dependencies.
 /// Module configuration (ContextName, settings) lives in {Name}.config.json.
-/// XML route artifacts (Route-XML Ф5.1) ride in the same package as a third artifact type:
+/// XML route artifacts ride in the same package as a third artifact type:
 /// <see cref="Artifacts"/> is the explicit ordered list of .route.xml entries,
 /// <see cref="Resources"/> the in-package directory file-references resolve from, and
 /// <see cref="RequiredConfigKeys"/> the configuration keys the module fails fast on when the

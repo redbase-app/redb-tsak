@@ -134,6 +134,7 @@ tsak scheduler resume <group.name> # Resume a paused job
 ```bash
 tsak cluster status                # Cluster enabled?, node ID, leader flag, epoch
 tsak cluster nodes                 # All nodes (hostname, status, heartbeat)
+tsak cluster metrics               # Latest metrics record of every node (CPU, memory, contexts)
 tsak cluster rebalance             # Trigger leader election / rebalance
 ```
 
@@ -149,7 +150,7 @@ tsak log get --level Warning        # Filter by minimum level
 
 ```bash
 tsak auth list                                          # All API keys
-tsak auth create --name ci-bot --roles admin,readonly  # New key (prints raw key once)
+tsak auth create --name ci-bot --roles operator  # New key (prints raw key once)
 tsak auth revoke <id>                                   # Revoke by ID
 ```
 

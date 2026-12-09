@@ -135,7 +135,7 @@ public class TsakModuleRegistry : ITsakModuleRegistry
 
             foreach (var dll in Directory.GetFiles(path, "*.dll"))
             {
-                // Load-boundary trust gate (review 2026-09-02, К3): with signature enforcement on,
+                // Load-boundary trust gate: with signature enforcement on,
                 // a bare DLL cannot carry a signature and is refused — startup discovery must not
                 // execute what the hot-reload scan would refuse.
                 if (_loadGate is not null && !_loadGate.AllowBareDll(dll))
@@ -198,7 +198,7 @@ public class TsakModuleRegistry : ITsakModuleRegistry
             {
                 try
                 {
-                    // Load-boundary trust gate (review 2026-09-02, К3): the verified bytes are the loaded bytes.
+                    // Load-boundary trust gate: the verified bytes are the loaded bytes.
                     var package = ModulePackage.Open(bytes, tpkg, File.GetLastWriteTimeUtc(tpkg),
                         probePaths: probePaths, logger: _logger, collectible: collectible);
                     if (package is null)
@@ -239,7 +239,7 @@ public class TsakModuleRegistry : ITsakModuleRegistry
                         }
                     }
 
-                    // Third convention (Route-XML Ф5.2): XML artifacts from the manifest.
+                    // Third convention: XML artifacts from the manifest.
                     // AFTER the assembly scan, so bean:#name objects registered by module code
                     // are visible to the artifacts. An XML-only package (no entry points) is a
                     // full module too — before this, it died on packageModuleFound below.

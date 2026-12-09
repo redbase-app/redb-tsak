@@ -170,7 +170,7 @@ public sealed class DlqService
             return new ExchangeReplayResult { Success = false, Message = $"Load failed: {ex.Message}", EntryId = entryId };
         }
 
-        // Atomic claim (review item 3.3): flip pending → replaying, but only if still pending.
+        // Atomic claim: flip pending → replaying, but only if still pending.
         // The DB serializes the conditional UPDATE, so of two concurrent replays exactly one wins the
         // claim and actually replays — the other is told it is already being handled. This is what
         // stops a double-click / two operators from replaying the same failed exchange twice. A crash

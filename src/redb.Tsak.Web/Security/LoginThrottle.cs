@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 namespace redb.Tsak.Web.Security;
 
 /// <summary>
-/// Per-login failed-attempt throttle for the dashboard sign-in (review item 2.6). After
+/// Per-login failed-attempt throttle for the dashboard sign-in. After
 /// <see cref="MaxAttempts"/> failures within the window a login is locked out for
 /// <see cref="LockoutDuration"/>, defeating online password guessing. A successful login clears the
 /// counter. Registered as a singleton so the state is shared across all requests on the node.
@@ -48,7 +48,7 @@ public sealed class LoginThrottle
     /// <summary>
     /// Entries are only removed on a successful login for their exact key, and keys are
     /// attacker-chosen (usernames, IPs) — without a sweep the map grows without bound
-    /// (review 2026-09-02, В15; mirrors FailedAttemptThrottle's threshold).
+    /// (mirrors FailedAttemptThrottle's threshold).
     /// </summary>
     private const int SweepThreshold = 10_000;
 
@@ -70,7 +70,7 @@ public sealed class LoginThrottle
         // entry lock. The previous AddOrUpdate mutated the entry in place and returned the same
         // reference, so ConcurrentDictionary did a no-op reference "update" with no serialization —
         // two concurrent failures both did a non-atomic Failures++ and one increment was lost, which
-        // let concurrent guessing slip under the lockout threshold (review: cookie-auth finding #1).
+        // let concurrent guessing slip under the lockout threshold.
         var entry = _entries.GetOrAdd(key, _ => new Entry { WindowStart = now });
         lock (entry)
         {

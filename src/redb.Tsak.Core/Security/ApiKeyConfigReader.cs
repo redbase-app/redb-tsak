@@ -27,19 +27,27 @@ internal static class ApiKeyConfigReader
     private const int HashLength = 64;
 
     /// <summary>
-    /// The records of <c>Tsak:Auth:Keys</c>. An entry Tsak cannot use is skipped with an error naming it —
-    /// never in silence, because a skipped key is indistinguishable from a wrong one at the API.
+    /// The record of <c>Tsak:Auth:BootstrapKey</c>, when it is set, and the records of <c>Tsak:Auth:Keys</c>. An
+    /// entry Tsak cannot use is skipped with an error naming it — never in silence, because a skipped key is
+    /// indistinguishable from a wrong one at the API.
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The bootstrap key is too short, or an entry of <c>Tsak:Auth:Keys</c> uses its reserved id.
+    /// </exception>
     public static IReadOnlyList<ApiKeyRecord> Read(IConfiguration configuration, ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(logger);
 
+        var bootstrap = AuthBootstrap.Record(configuration);
+        var records = new List<ApiKeyRecord>();
+        if (bootstrap is not null)
+            records.Add(bootstrap);
+
         var section = configuration.GetSection("Tsak:Auth:Keys");
         if (!section.Exists())
-            return [];
+            return records;
 
-        var records = new List<ApiKeyRecord>();
         foreach (var child in section.GetChildren())
         {
             var id = child["Id"];

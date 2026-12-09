@@ -16,7 +16,7 @@ public class HotReloadOptions
 
     /// <summary>
     /// RESERVED — not enforced: no code reads this value. A module start is not time-boxed, because the
-    /// coordinator contract takes no CancellationToken (docs/BOUNDARIES_AND_FOLLOWUPS.md, F-5). A new
+    /// coordinator contract takes no CancellationToken. A new
     /// version that fails to initialize or start IS rolled back — just not on a timeout. Default: 60.
     /// </summary>
     public int StartupTimeoutSeconds { get; set; } = 60;
@@ -24,7 +24,7 @@ public class HotReloadOptions
     /// <summary>
     /// RESERVED — sequential cluster rolling updates are NOT implemented yet: no code reads this
     /// flag and RollingUpdateCoordinator has no callers, so nodes reload modules independently on
-    /// their own scan schedule (review 2026-09-02, С16). Default: false; enabling it only logs a
+    /// their own scan schedule. Default: false; enabling it only logs a
     /// warning. Stagger updates yourself by deploying the package to nodes sequentially.
     /// </summary>
     public bool RollingUpdate { get; set; } = false;
@@ -39,7 +39,7 @@ public class HotReloadOptions
     /// <summary>
     /// Number of consecutive scans a newly-seen (or changed) <c>.tpkg</c> must keep the same size and
     /// last-write time before it is opened/verified. Prevents reading a half-written package while an
-    /// operator is still copying it in (review item 4.11). Default: 2 (one settle cycle). Set to 1 to
+    /// operator is still copying it in. Default: 2 (one settle cycle). Set to 1 to
     /// disable the wait. With ScanIntervalSeconds=30 and AdditionStabilityScans=2 the effective wait is
     /// up to ~30s after the copy stops changing the file.
     /// </summary>

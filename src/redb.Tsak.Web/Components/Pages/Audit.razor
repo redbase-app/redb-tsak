@@ -1,5 +1,5 @@
 @page "/node/{NodeId}/audit"
-@* Admin tier: matches the worker API (AuditController is Admin-only — the trail enumerates who did what; review 2026-09-02 В13). *@
+@* Admin tier: matches the worker API (AuditController is Admin-only — the trail enumerates who did what). *@
 @attribute [Authorize(Policy = "Admin")]
 @inject INodeClientProvider NodeProvider
 @inject NavigationManager Nav
@@ -193,7 +193,7 @@ else
 
         try
         {
-            // Null-guard like Dlq's (review 2026-09-02, С26): a stale bookmark to a removed node
+            // Null-guard like Dlq's: a stale bookmark to a removed node
             // showed a raw NullReferenceException text instead of a clean unavailable state.
             var client = NodeProvider.GetClient(NodeId);
             if (client is null)

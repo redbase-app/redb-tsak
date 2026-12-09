@@ -9,7 +9,6 @@ namespace redb.Tsak.Core.Modules;
 /// Installed as the very FIRST action in <c>Program.Main</c> — before any redb.* type is
 /// touched — so that framework assemblies (redb.Core/Route/providers) can live in the
 /// shared layer instead of the application bin and still be resolved at runtime.
-/// See <c>docs/SHARED_RUNTIME_PLAN.md</c>.
 /// <para>
 /// Reuses exactly the same primitives as <see cref="SharedAssemblyLoader"/>:
 /// <list type="bullet">
@@ -21,7 +20,7 @@ namespace redb.Tsak.Core.Modules;
 ///   <item>version-tolerant forwarding for higher-version transitive references.</item>
 /// </list>
 /// This type adds only two things on top: a logger-free early call path, and a required-set
-/// preload whose "what failed to load" result feeds the caller's fail-fast (stage B2).
+/// preload whose "what failed to load" result feeds the caller's fail-fast.
 /// </para>
 /// This class references ONLY BCL + <see cref="LoadedAssemblyTracker"/> (also BCL-only), so
 /// invoking it does not force any redb.* assembly to load.
@@ -118,7 +117,7 @@ public static class SharedRuntime
                         // resolution instead of letting it try version-tolerant forwarding or another
                         // handler. A transient IOException (file locked mid-copy by build-shared),
                         // UnauthorizedAccessException, or a partial/corrupt image (BadImageFormatException)
-                        // are all soft-skipped here and we fall through to forwarding (review item 3.6).
+                        // are all soft-skipped here and we fall through to forwarding.
                         log?.Invoke($"[shared] soft-skip loading '{name.Name}' from shared dir: {ex.GetType().Name}: {ex.Message}");
                     }
                 }

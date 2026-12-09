@@ -43,6 +43,9 @@ public class TsakContextManager : ITsakContextManager
     // an instance whose creation failed must not appear in a list that offers to query it.
     private readonly ConcurrentDictionary<string, List<RedbInstanceInfo>> _namedRedbInstances = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Named redb instances whose start went wrong, for the health check.</summary>
+    internal NamedRedbStartFailures NamedRedbStartFailures { get; } = new();
+
     // The save interceptors modules subscribed through their context, removed with the context.
     private readonly ConcurrentDictionary<string, ContextSaveInterceptors> _saveInterceptors = new(StringComparer.OrdinalIgnoreCase);
 
@@ -69,7 +72,7 @@ public class TsakContextManager : ITsakContextManager
 
     public IRouteContext CreateContext(string contextName, IServiceProvider serviceProvider, IDictionary<string, object?> configuration)
     {
-        // Serialize with start/stop/restart/remove (review item 3.1). CreateContext mutates both
+        // Serialize with start/stop/restart/remove. CreateContext mutates both
         // _contexts and _namedRedbContainers; running it outside _lifecycleLock let a concurrent
         // RemoveContextAsync TryRemove *before* the TryAdd here, leaving an orphaned context and a
         // leaked named-redb container the remover believed was gone. Lock order is always
@@ -147,6 +150,10 @@ public class TsakContextManager : ITsakContextManager
             if (value != null)
                 context.SetProperty(key, value);
         }
+
+        // sql: steps take dataSource=redb (the host's redb service) and dataSource=redb:<name> (a named instance of the
+        // "Redb" section below). After the customizers: a data source one of them put under "redb" is left as it is.
+        redb.Route.RedbCore.Sql.RedbSqlDataSourceExtensions.AddRedbSqlDataSource(context);
 
         // Register named IRedbService instances from "Redb" config section
         RegisterNamedRedbServices(context, contextName, configuration, saveInterceptorRegistry);
@@ -391,6 +398,7 @@ public class TsakContextManager : ITsakContextManager
             saveInterceptors.Dispose();
 
         _namedRedbInstances.TryRemove(contextName, out _);
+        NamedRedbStartFailures.Clear(contextName);
         // Dispose named redb mini-containers before context disposal
         if (_namedRedbContainers.TryRemove(contextName, out var containers))
         {
@@ -494,6 +502,7 @@ public class TsakContextManager : ITsakContextManager
             return;
 
         var activeRedbName = ResolveActiveRedbName(configuration);
+        NamedRedbStartFailures.Clear(contextName);
         var containers = new List<ServiceProvider>();
         var described = new List<RedbInstanceInfo>();
 
@@ -526,7 +535,8 @@ public class TsakContextManager : ITsakContextManager
             try
             {
                 var (service, container) = RedbInstanceFactory.Create(
-                    name, effectiveConfig, _logger, saveInterceptorRegistry);
+                    name, effectiveConfig, _logger, saveInterceptorRegistry,
+                    onBootstrapFailure: ex => NamedRedbStartFailures.Report(contextName, name.TrimStart('#'), registered: true, ex));
 
                 // Register the scope factory so that named services can be resolved
                 // per-exchange (thread-safe). The singleton is kept as a fallback for
@@ -544,6 +554,13 @@ public class TsakContextManager : ITsakContextManager
                     entryConfig.TryGetValue("UsePro", out var proValue) && proValue is true or "true" or "True" or "TRUE",
                     isActive));
                 _logger.LogInformation("Registered named IRedbService '{Name}' for context {Context}", name, contextName);
+            }
+            catch (Exception ex) when (RedbInstanceFactory.IsStartRefusal(ex))
+            {
+                _logger.LogError(ex,
+                    "Named redb '{Name}' in context {Context} is not registered: its database refused the start",
+                    name, contextName);
+                NamedRedbStartFailures.Report(contextName, name.TrimStart('#'), registered: false, ex);
             }
             catch (Exception ex)
             {
@@ -571,8 +588,8 @@ public class TsakContextManager : ITsakContextManager
     /// <c>RedbInstanceName</c> first (the canonical location used by the HTTP facade
     /// and merged from <c>Contexts.default.RedbInstanceName</c>), then falls back to
     /// <c>Identity:RedbInstanceName</c> for the redb.Identity module convention.
-    /// Returns <c>null</c> when neither is set — in that case all entries init normally
-    /// (legacy behaviour, no gating).
+    /// Returns <c>null</c> when neither is set: then no entry is active, and every instance is
+    /// registered without the schema bootstrap, whatever its <c>EnsureCreated</c> says.
     /// </summary>
     private static string? ResolveActiveRedbName(IDictionary<string, object?> configuration)
     {

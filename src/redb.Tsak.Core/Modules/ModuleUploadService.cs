@@ -112,7 +112,7 @@ public sealed class ModuleUploadService
         }
         catch (Exception ex)
         {
-            // Detail to the log, generic message to the client (review item 4.7) — the exception text
+            // Detail to the log, generic message to the client — the exception text
             // can carry internal paths / config and should not leak over the API.
             _logger.LogError(ex, "Failed to install module '{Name}'", safeName);
             return new ModuleDeployResult(false, "Install failed. See server logs for details.");
