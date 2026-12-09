@@ -74,7 +74,7 @@
   </ItemGroup>
 
   <!--
-    Stage B2 of the shared-layer move (docs/SHARED_RUNTIME_PLAN.md): ALL redb.* runtime DLLs — the
+    The shared-layer move: ALL redb.* runtime DLLs — the
     framework/providers AND every redb.Route.* that leaks in transitively (connectors, controllers,
     the redb.Route umbrella) — are PRUNED from the Worker output ROOT and served instead from
     Libs/shared. The framework is byte-loaded early by SharedRuntime; anything else redb.* is resolved

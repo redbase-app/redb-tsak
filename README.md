@@ -225,12 +225,6 @@ redb.Tsak/
 ├── tests/
 │   ├── redb.Tsak.Tests/         492 unit + HTTP integration tests
 │   └── redb.Tsak.CLI.Tests/     83 CLI command tests
-├── docs/
-│   ├── PLAN.md                  Architecture reference
-│   ├── CONFIG_GUIDE.md          5-layer configuration deep-dive
-│   ├── LT_TSAK_ANALYSIS.md      Analysis of the original lt.tsak
-│   ├── ENTERPRISE_AUDIT.md
-│   └── phases/                  Per-phase implementation notes (0..8B)
 ├── README.md                    This file
 ├── API_GUIDE.md                 REST API: endpoint map, pipeline, auth, probes
 ├── MODULE_DEPLOYMENT.md         Module upload/rollback trust model & signing
@@ -503,9 +497,9 @@ A single `.tpkg` may declare **multiple entry points** — for example a `Core` 
 
 ```json
 {
-  "Name": "tsum",
+  "Name": "shop",
   "Version": "1.0.0",
-  "EntryPoints": [ "tsum.Core.dll", "tsum.Api.dll" ],
+  "EntryPoints": [ "shop.Core.dll", "shop.Api.dll" ],
   "Dependencies": []
 }
 ```
@@ -642,7 +636,7 @@ The final `<Touch>` updates `LastWriteTimeUtc` on the copy, which guarantees `Ho
 
 #### Option B — Standalone PowerShell script
 
-Best when you want to package multiple projects together as one `.tpkg` (e.g. a `Core` + `Api` pair sharing private dependencies), or when you want fine-grained control over which DLLs to include. Pattern from a real production module that bundles two entry-point projects plus three companions into one `tsum.tpkg`:
+Best when you want to package multiple projects together as one `.tpkg` (e.g. a `Core` + `Api` pair sharing private dependencies), or when you want fine-grained control over which DLLs to include. A module that bundles two entry-point projects plus three companions into one `shop.tpkg`:
 
 ```powershell
 param(
@@ -651,26 +645,26 @@ param(
 $ErrorActionPreference = "Stop"
 
 $tfm     = "net10.0"
-$pkgName = "tsum"
+$pkgName = "shop"
 $staging = Join-Path $env:TEMP "${pkgName}_tpkg_staging"
 $tpkg    = Join-Path $PSScriptRoot "output\$pkgName.tpkg"
 $modules = "..\redb.Tsak\src\redb.Tsak.Worker\modules"
 
 # 1. Build every project that contributes to the package
-dotnet build .\tsum.Core\tsum.Core.csproj -c $Configuration --nologo
-dotnet build .\tsum.Api\tsum.Api.csproj   -c $Configuration --nologo
+dotnet build .\shop.Core\shop.Core.csproj -c $Configuration --nologo
+dotnet build .\shop.Api\shop.Api.csproj   -c $Configuration --nologo
 
 # 2. Stage manifest, entry points, companion DLLs, configs
 if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
 New-Item -ItemType Directory -Path $staging | Out-Null
 
-Copy-Item .\tsum.Core\manifest.json $staging
-Copy-Item ".\tsum.Core\bin\$Configuration\$tfm\tsum.Core.dll" $staging   # entry point
-Copy-Item ".\tsum.Api\bin\$Configuration\$tfm\tsum.Api.dll"   $staging   # entry point
-Copy-Item ".\tsum.Core\bin\$Configuration\$tfm\tsum.Models.dll" $staging # companion
-Copy-Item ".\tsum.Core\bin\$Configuration\$tfm\tsum.Domain.dll" $staging # companion
-Copy-Item ".\tsum.Core\tsum.Core.config.json" $staging -ErrorAction SilentlyContinue
-Copy-Item ".\tsum.Api\tsum.Api.config.json"   $staging -ErrorAction SilentlyContinue
+Copy-Item .\shop.Core\manifest.json $staging
+Copy-Item ".\shop.Core\bin\$Configuration\$tfm\shop.Core.dll" $staging   # entry point
+Copy-Item ".\shop.Api\bin\$Configuration\$tfm\shop.Api.dll"   $staging   # entry point
+Copy-Item ".\shop.Core\bin\$Configuration\$tfm\shop.Models.dll" $staging # companion
+Copy-Item ".\shop.Core\bin\$Configuration\$tfm\shop.Domain.dll" $staging # companion
+Copy-Item ".\shop.Core\shop.Core.config.json" $staging -ErrorAction SilentlyContinue
+Copy-Item ".\shop.Api\shop.Api.config.json"   $staging -ErrorAction SilentlyContinue
 
 # 3. Zip and deploy
 if (Test-Path $tpkg) { Remove-Item $tpkg -Force }
@@ -686,9 +680,9 @@ The corresponding `manifest.json` declares both entry points so Tsak loads each 
 
 ```json
 {
-  "Name": "tsum",
+  "Name": "shop",
   "Version": "1.0.0",
-  "EntryPoints": [ "tsum.Core.dll", "tsum.Api.dll" ],
+  "EntryPoints": [ "shop.Core.dll", "shop.Api.dll" ],
   "Dependencies": []
 }
 ```

@@ -76,9 +76,9 @@ Tsak uses API Key authentication with HMAC-SHA256 hashing.
 
 ### Configuration and Secrets
 
-- `Tsak:Auth:Secret` (JWT signing key) and connection strings must never be committed to source control
-- Use environment variable overrides or a secrets manager in production
-- See DEPLOYMENT_SECRETS.md for the complete secrets management guide
+- `Tsak:Auth:Secret` (the key the API key hashes are computed with) and connection strings must never be committed to source control
+- Use environment variable overrides or a secrets manager in production: every setting has an environment form with `__` in place of `:` (`Tsak__Auth__Secret`, `ConnectionStrings__Postgres`)
+- [DEPLOYMENT.md](DEPLOYMENT.md) shows the settings of the published images, [PARAMETERS.md](PARAMETERS.md) lists every `Tsak:*` key
 
 ---
 

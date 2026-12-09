@@ -8,7 +8,7 @@ namespace redb.Tsak.Core.Services.Storage;
 
 /// <summary>
 /// One-time V4 migration pass: stamps <c>ValueUnique</c> onto rows written by pre-key
-/// versions of Tsak (docs/V4/UNIQUE_STORAGE_REFACTORING_PLAN.md, Ф7). A NULL key sits
+/// versions of Tsak. A NULL key sits
 /// outside the partial unique index, so without this pass legacy rows would coexist with
 /// keyed ones and escape the "one record per key" guarantee. Idempotent: rows that
 /// already carry a key are never touched, a second run is a single server-side probe.

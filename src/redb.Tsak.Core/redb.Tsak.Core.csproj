@@ -57,7 +57,7 @@
     doesn't drop the direct P2P output, and PrivateAssets=all would hide compile assets from
     consumers that legitimately use redb types (redb.Tsak.Tests, redb.Tsak.Core.Pro). So the removal
     is an explicit post-build prune keyed by SharedRuntimeBootstrap.FrameworkAssemblies.
-    See docs/SHARED_RUNTIME_PLAN.md (stage B2). redb.Tsak.* stays in the bin.
+    redb.Tsak.* stays in the bin.
   -->
   <ItemGroup>
     <ProjectReference Include="..\redb.Tsak.Contracts\redb.Tsak.Contracts.csproj" />

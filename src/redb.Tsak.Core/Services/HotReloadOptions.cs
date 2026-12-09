@@ -16,7 +16,7 @@ public class HotReloadOptions
 
     /// <summary>
     /// RESERVED — not enforced: no code reads this value. A module start is not time-boxed, because the
-    /// coordinator contract takes no CancellationToken (docs/BOUNDARIES_AND_FOLLOWUPS.md, F-5). A new
+    /// coordinator contract takes no CancellationToken. A new
     /// version that fails to initialize or start IS rolled back — just not on a timeout. Default: 60.
     /// </summary>
     public int StartupTimeoutSeconds { get; set; } = 60;

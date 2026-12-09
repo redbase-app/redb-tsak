@@ -9,7 +9,6 @@ namespace redb.Tsak.Core.Modules;
 /// Installed as the very FIRST action in <c>Program.Main</c> — before any redb.* type is
 /// touched — so that framework assemblies (redb.Core/Route/providers) can live in the
 /// shared layer instead of the application bin and still be resolved at runtime.
-/// See <c>docs/SHARED_RUNTIME_PLAN.md</c>.
 /// <para>
 /// Reuses exactly the same primitives as <see cref="SharedAssemblyLoader"/>:
 /// <list type="bullet">
