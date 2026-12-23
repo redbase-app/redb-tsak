@@ -112,6 +112,20 @@ public sealed class SharedAssemblyLoader
 
             try
             {
+                // An assembly the application ships itself is not loaded again from the shared layer: a second
+                // instance beside the application's one splits its types, and a native resolver over
+                // runtimes/<rid>/native lets it load a second copy of its native library (two SQLite engines
+                // in one process end it). The application's instance stays in the list, so the components it
+                // carries are still registered in every context.
+                var sharedName = AssemblyName.GetAssemblyName(dll);
+                if (sharedName.Name is { } name && LoadApplicationCopy(name) is { } applicationCopy)
+                {
+                    result.Add(applicationCopy);
+                    _fileTimestamps[dll] = File.GetLastWriteTimeUtc(dll);
+                    LogApplicationCopy(applicationCopy, sharedName.Version, dll);
+                    continue;
+                }
+
                 var bytes = File.ReadAllBytes(dll);
                 var assembly = AssemblyLoadContext.Default.LoadFromStream(new MemoryStream(bytes));
                 result.Add(assembly);
@@ -254,6 +268,43 @@ public sealed class SharedAssemblyLoader
         SharedRuntime.EnsureSharedPathResolver(fullSharedPath, msg => _logger.LogDebug("{Msg}", msg));
 
         _resolvingHandlerRegistered = true;
+    }
+
+    /// <summary>
+    /// The application's instance of <paramref name="name"/>, or null when the application does not ship it.
+    /// A trusted platform assembly is bound by name (the application's copy wins that bind); a file of the
+    /// application base outside that list is loaded from its path, or reused when that name is already loaded.
+    /// </summary>
+    private static Assembly? LoadApplicationCopy(string name)
+    {
+        var path = SharedRuntime.ApplicationAssemblyPath(name, out var trusted);
+        if (path is null)
+            return null;
+        if (trusted)
+            return AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName(name));
+        return AssemblyLoadContext.Default.Assemblies.FirstOrDefault(a =>
+                   string.Equals(a.GetName().Name, name, StringComparison.OrdinalIgnoreCase))
+               ?? AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
+    }
+
+    private void LogApplicationCopy(Assembly applicationCopy, Version? sharedVersion, string dll)
+    {
+        var name = applicationCopy.GetName();
+        if (sharedVersion is not null && name.Version is not null && sharedVersion > name.Version)
+        {
+            _logger.LogWarning(
+                "Shared assembly {Name} {SharedVersion} in {Path} is newer than the {ApplicationVersion} the application " +
+                "ships, and the application's copy runs: a library the application ships is always taken from the " +
+                "application. To run the newer version, use a worker build that ships it; the shared copy is not " +
+                "used and can be removed",
+                name.Name, sharedVersion, dll, name.Version);
+            return;
+        }
+
+        _logger.LogInformation(
+            "Shared assembly {Name} {SharedVersion} in {Path} is not loaded: the application ships version " +
+            "{ApplicationVersion}, and its copy is used",
+            name.Name, sharedVersion, dll, name.Version);
     }
 
     private static List<string> GetNativeLibraryDirs(string fullSharedPath)

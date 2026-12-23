@@ -71,6 +71,35 @@ public static class SharedRuntime
            || AssemblyLoadContext.Default.Assemblies.Any(a =>
                string.Equals(a.GetName().Name, simpleName, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// The file the application ships for <paramref name="simpleName"/>, or null when it ships none: an entry of the
+    /// trusted platform assemblies (the application's deps.json and its shared frameworks) whose file is present,
+    /// then a file of that name in the application base. An entry whose file was removed from the output (the
+    /// redb.* framework the worker serves from the shared layer) does not count. <paramref name="trusted"/> tells
+    /// which of the two it is.
+    /// </summary>
+    public static string? ApplicationAssemblyPath(string simpleName, out bool trusted)
+    {
+        if (TrustedAssemblies.Value.TryGetValue(simpleName, out var tpaPath) && File.Exists(tpaPath))
+        {
+            trusted = true;
+            return tpaPath;
+        }
+
+        trusted = false;
+        var appBasePath = Path.Combine(AppContext.BaseDirectory, simpleName + ".dll");
+        return File.Exists(appBasePath) ? appBasePath : null;
+    }
+
+    private static readonly Lazy<Dictionary<string, string>> TrustedAssemblies = new(() =>
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is string list)
+            foreach (var path in list.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+                map.TryAdd(Path.GetFileNameWithoutExtension(path), path);
+        return map;
+    });
+
     /// <summary>Version of a loaded assembly by simple name (tracker first, then Default ALC), or null.</summary>
     public static Version? GetLoadedVersion(string simpleName)
     {

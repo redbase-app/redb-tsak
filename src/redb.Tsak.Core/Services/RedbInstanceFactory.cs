@@ -83,7 +83,7 @@ internal static class RedbInstanceFactory
         {
             try
             {
-                redbService.InitializeAsync(ensureCreated: true).GetAwaiter().GetResult();
+                InitializeInOwnScope(container);
                 logger?.LogInformation("Named redb '{Name}': schema initialized (EnsureCreated=true)", name);
             }
             catch (Exception ex)
@@ -97,6 +97,25 @@ internal static class RedbInstanceFactory
             name, provider, usePro);
 
         return (redbService, container);
+    }
+
+    /// <summary>
+    /// Initializes the instance on a service of a scope of its own, closed after it, as redb's own hosted service does.
+    /// A redb service keeps its connection until it is disposed, and the container's root service lives as long as the
+    /// context: initialized on the root, the instance held one connection of its pool for the whole life of the context.
+    /// </summary>
+    private static void InitializeInOwnScope(ServiceProvider container)
+    {
+        var scope = container.CreateAsyncScope();
+        try
+        {
+            scope.ServiceProvider.GetRequiredService<IRedbService>().InitializeAsync(ensureCreated: true)
+                .GetAwaiter().GetResult();
+        }
+        finally
+        {
+            scope.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
     }
 
     private static void ConfigureProvider(RedbOptionsBuilder options, string provider, string connectionString, string name, bool isPro)
