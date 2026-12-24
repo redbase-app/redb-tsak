@@ -25,7 +25,7 @@ namespace redb.Tsak.Core.Services;
 public class TsakContextManager : ITsakContextManager
 {
     private readonly ConcurrentDictionary<string, IRouteContext> _contexts = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ITsakStateStore _stateStore;
+    private readonly TsakNodeState _nodeState;
     private readonly IConfiguration _configuration;
     private readonly ILogger<TsakContextManager> _logger;
     private readonly LifecycleAuditService? _auditService;
@@ -49,7 +49,6 @@ public class TsakContextManager : ITsakContextManager
     // The save interceptors modules subscribed through their context, removed with the context.
     private readonly ConcurrentDictionary<string, ContextSaveInterceptors> _saveInterceptors = new(StringComparer.OrdinalIgnoreCase);
 
-    private const string AutoStartKeyPrefix = "context:autostart:";
 
     public TsakContextManager(
         ITsakStateStore stateStore,
@@ -59,7 +58,7 @@ public class TsakContextManager : ITsakContextManager
         LifecycleAuditService? auditService = null,
         SharedAssemblyLoader? sharedLoader = null)
     {
-        _stateStore = stateStore;
+        _nodeState = new TsakNodeState(stateStore, configuration);
         _configuration = configuration;
         _logger = logger;
         _contextCustomizers = contextCustomizers;
@@ -161,55 +160,32 @@ public class TsakContextManager : ITsakContextManager
         // Wire route-level state persistence callback
         context.OnBeforeRoutesStart = async routes =>
         {
-            // Load suspended keys: routes manually stopped should remain stopped
-            var suspendedPrefix = RoutesController.RouteSuspendedKeyPrefix + contextName + ":";
-            var suspended = await _stateStore.GetByPrefixAsync(suspendedPrefix);
-
-            // Load started keys: routes manually started (with definition AutoStart=false) should start
-            var startedPrefix = RoutesController.RouteStartedKeyPrefix + contextName + ":";
-            var started = await _stateStore.GetByPrefixAsync(startedPrefix);
-
-            if (suspended.Count == 0 && started.Count == 0) return;
+            // Routes the operator stopped stay stopped, routes the operator started (against a definition
+            // with AutoStart=false) start: this node's records first, the cluster-wide ones after.
+            var recorded = await _nodeState.LoadRouteStatesAsync(contextName);
 
             foreach (var route in routes)
             {
-                var suspendedKey = RoutesController.RouteSuspendedKey(contextName, route.RouteId);
-                var startedKey = RoutesController.RouteStartedKey(contextName, route.RouteId);
-
-                if (suspended.ContainsKey(suspendedKey))
+                switch (recorded(route.RouteId))
                 {
-                    route.AutoStart = false;
-                    _logger.LogInformation("Route {RouteId} in context {Context} suspended by persisted state",
-                        route.RouteId, contextName);
-                }
-                else if (started.ContainsKey(startedKey))
-                {
-                    route.AutoStart = true;
-                    _logger.LogInformation("Route {RouteId} in context {Context} started by persisted state",
-                        route.RouteId, contextName);
+                    case false:
+                        route.AutoStart = false;
+                        _logger.LogInformation("Route {RouteId} in context {Context} suspended by persisted state",
+                            route.RouteId, contextName);
+                        break;
+                    case true:
+                        route.AutoStart = true;
+                        _logger.LogInformation("Route {RouteId} in context {Context} started by persisted state",
+                            route.RouteId, contextName);
+                        break;
                 }
             }
 
-            // Clean orphan keys for routes that no longer exist
-            var routeIds = new HashSet<string>(routes.Select(r => r.RouteId));
-            foreach (var key in suspended.Keys)
-            {
-                var routeId = key[(suspendedPrefix.Length)..];
-                if (!routeIds.Contains(routeId))
-                {
-                    await _stateStore.RemoveAsync(key);
-                    _logger.LogDebug("Cleaned orphan route suspended key: {Key}", key);
-                }
-            }
-            foreach (var key in started.Keys)
-            {
-                var routeId = key[(startedPrefix.Length)..];
-                if (!routeIds.Contains(routeId))
-                {
-                    await _stateStore.RemoveAsync(key);
-                    _logger.LogDebug("Cleaned orphan route started key: {Key}", key);
-                }
-            }
+            // Records of routes the context no longer has: this node's only.
+            var orphans = await _nodeState.RemoveOrphanRouteStatesAsync(
+                contextName, new HashSet<string>(routes.Select(r => r.RouteId), StringComparer.Ordinal));
+            if (orphans > 0)
+                _logger.LogDebug("Cleaned {Count} orphan route state record(s) of context {Context}", orphans, contextName);
         };
 
         if (!_contexts.TryAdd(contextName, context))
@@ -232,10 +208,14 @@ public class TsakContextManager : ITsakContextManager
     public IReadOnlyList<(string Name, IRouteContext Context)> GetAllContexts() =>
         _contexts.Select(kv => (kv.Key, kv.Value)).ToList();
 
-    public async Task StartContextAsync(string contextName, bool ignoreAutoStart = false)
+    public Task StartContextAsync(string contextName, bool ignoreAutoStart = false) =>
+        StartContextAsync(contextName, ignoreAutoStart, recordAutoStart: true);
+
+    /// <inheritdoc />
+    public async Task StartContextAsync(string contextName, bool ignoreAutoStart, bool recordAutoStart)
     {
         await _lifecycleLock.WaitAsync().ConfigureAwait(false);
-        try { await StartContextCoreAsync(contextName, ignoreAutoStart); }
+        try { await StartContextCoreAsync(contextName, ignoreAutoStart, recordAutoStart); }
         finally { _lifecycleLock.Release(); }
     }
 
@@ -246,14 +226,26 @@ public class TsakContextManager : ITsakContextManager
         finally { _lifecycleLock.Release(); }
     }
 
-    public async Task<ContextActionResponse> RestartContextAsync(string contextName, CancellationToken ct = default)
+    public Task<ContextActionResponse> RestartContextAsync(string contextName, CancellationToken ct = default) =>
+        RestartContextAsync(contextName, recordAutoStart: true, ct);
+
+    /// <inheritdoc />
+    public async Task<ContextActionResponse> RestartContextAsync(string contextName, bool recordAutoStart, CancellationToken ct)
     {
         await _lifecycleLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var stopResult = await StopContextCoreAsync(contextName, setAutoStartFalse: false, ct: ct);
-            await _stateStore.SetAsync(AutoStartKeyPrefix + contextName, "true");
-            await StartContextCoreAsync(contextName);
+            if (recordAutoStart)
+            {
+                await _nodeState.SetContextAutoStartAsync(contextName, true);
+                await StartContextCoreAsync(contextName);
+            }
+            else
+            {
+                // The runtime's own restart: the context comes back whatever is recorded, and the record stays.
+                await StartContextCoreAsync(contextName, ignoreAutoStart: true, recordAutoStart: false);
+            }
 
             return new ContextActionResponse
             {
@@ -276,7 +268,7 @@ public class TsakContextManager : ITsakContextManager
 
     // ── Core implementations (caller must hold _lifecycleLock) ──
 
-    private async Task StartContextCoreAsync(string contextName, bool ignoreAutoStart = false)
+    private async Task StartContextCoreAsync(string contextName, bool ignoreAutoStart = false, bool recordAutoStart = true)
     {
         if (!_contexts.TryGetValue(contextName, out var context))
             throw new InvalidOperationException($"Context '{contextName}' not found.");
@@ -293,8 +285,8 @@ public class TsakContextManager : ITsakContextManager
             return;
         }
 
-        if (ignoreAutoStart && !IsAnonymousContext(contextName))
-            await _stateStore.SetAsync(AutoStartKeyPrefix + contextName, "true");
+        if (ignoreAutoStart && recordAutoStart && !IsAnonymousContext(contextName))
+            await _nodeState.SetContextAutoStartAsync(contextName, true);
 
         InstallCheckpointDlq(contextName, context);
         await context.Start(CancellationToken.None);
@@ -369,7 +361,7 @@ public class TsakContextManager : ITsakContextManager
         }
 
         if (setAutoStartFalse && !IsAnonymousContext(contextName))
-            await _stateStore.SetAsync(AutoStartKeyPrefix + contextName, "false");
+            await _nodeState.SetContextAutoStartAsync(contextName, false);
 
         _logger.LogInformation("Stopped context {Context} (autoStart persisted: {Persist})", contextName, setAutoStartFalse);
         _auditService?.RecordContextEvent(contextName, LifecycleEventType.ContextStopped);
@@ -412,10 +404,7 @@ public class TsakContextManager : ITsakContextManager
 
         context.Dispose();
         if (!preserveState && !IsAnonymousContext(contextName))
-        {
-            await _stateStore.RemoveAsync(AutoStartKeyPrefix + contextName);
-            await CleanupRouteSuspendedKeysAsync(contextName);
-        }
+            await _nodeState.RemoveContextStateAsync(contextName);
 
         _auditService?.RecordContextEvent(contextName, LifecycleEventType.ContextRemoved);
         _logger.LogInformation("Removed context {Context}", contextName);
@@ -427,7 +416,7 @@ public class TsakContextManager : ITsakContextManager
     public async Task<bool> ShouldAutoStartAsync(string contextName)
     {
         // First check state store (persisted override)
-        var persisted = await _stateStore.GetAsync(AutoStartKeyPrefix + contextName).ConfigureAwait(false);
+        var persisted = await _nodeState.GetContextAutoStartAsync(contextName).ConfigureAwait(false);
         if (persisted != null)
             return string.Equals(persisted, "true", StringComparison.OrdinalIgnoreCase);
 
@@ -453,27 +442,9 @@ public class TsakContextManager : ITsakContextManager
     /// <summary>Remove orphaned autoStart keys for anonymous contexts from StateStore.</summary>
     public async Task CleanupAnonymousStatesAsync()
     {
-        var entries = await _stateStore.GetByPrefixAsync(AutoStartKeyPrefix);
-        foreach (var key in entries.Keys)
-        {
-            if (key.Contains("_dyn_", StringComparison.Ordinal))
-            {
-                await _stateStore.RemoveAsync(key);
-                _logger.LogDebug("Cleaned up orphaned anonymous state key: {Key}", key);
-            }
-        }
-    }
-
-    /// <summary>Remove all route:suspended keys for a given context.</summary>
-    private async Task CleanupRouteSuspendedKeysAsync(string contextName)
-    {
-        var prefix = RoutesController.RouteSuspendedKeyPrefix + contextName + ":";
-        var entries = await _stateStore.GetByPrefixAsync(prefix);
-        foreach (var key in entries.Keys)
-        {
-            await _stateStore.RemoveAsync(key);
-            _logger.LogDebug("Cleaned route suspended key on context removal: {Key}", key);
-        }
+        var removed = await _nodeState.RemoveAnonymousContextStatesAsync();
+        if (removed > 0)
+            _logger.LogDebug("Cleaned up {Count} orphaned anonymous state record(s)", removed);
     }
 
     private static bool IsAnonymousContext(string contextName) =>

@@ -23,15 +23,8 @@ public class ModulesController : RedbController
     public object ListModules()
     {
         var registry = GetRegistry();
-        return registry.GetAllModules().Select(m => new ModuleInfo
-        {
-            ModuleName = m.ModuleName,
-            Version = m.Version,
-            Description = m.Description,
-            Status = m.Status.ToString(),
-            CanInitialize = m.CanInitialize,
-            Dependencies = m.Dependencies.ToArray()
-        }).ToList();
+        var coordinator = Context.GetService<ITsakCoordinator>();
+        return registry.GetAllModules().Select(m => Describe(m, coordinator)).ToList();
     }
 
     [HttpGet("/{name}")]
@@ -46,12 +39,23 @@ public class ModulesController : RedbController
             return null;
         }
 
+        return Describe(module, Context.GetService<ITsakCoordinator>());
+    }
+
+    /// <summary>
+    /// A module whose last activation failed is shown as <c>Faulted</c> with the error: its own status stays
+    /// <c>Loaded</c> when the failure came out of its initialization or out of the start of its context.
+    /// </summary>
+    private static ModuleInfo Describe(ITsakModule module, ITsakCoordinator? coordinator)
+    {
+        var error = coordinator?.GetActivationError(module.ModuleName) is { Length: > 0 } text ? text : null;
         return new ModuleInfo
         {
             ModuleName = module.ModuleName,
             Version = module.Version,
             Description = module.Description,
-            Status = module.Status.ToString(),
+            Status = (error is null ? module.Status : TsakModuleStatus.Faulted).ToString(),
+            Error = error,
             CanInitialize = module.CanInitialize,
             Dependencies = module.Dependencies.ToArray()
         };

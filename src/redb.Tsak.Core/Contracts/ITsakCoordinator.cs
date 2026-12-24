@@ -48,6 +48,23 @@ public interface ITsakCoordinator
     Task ProcessModuleUpdatedAsync(ITsakModule module);
 
     /// <summary>
+    /// Whether this module, in this version, was initialized on the node into a context that is started now.
+    /// A caller that only has to make sure the module runs (a cluster assignment) skips
+    /// <see cref="ProcessModuleAddedAsync"/> then, which would take the running context down first.
+    /// The default answers <c>false</c>, so an implementation without it keeps the previous behavior.
+    /// </summary>
+    /// <param name="module">Module to look up, by name and version.</param>
+    bool IsModuleRunning(ITsakModule module) => false;
+
+    /// <summary>
+    /// Why this module is not running: the error of its last attempt to initialize, or to start its context.
+    /// <c>null</c> once the module has come up, after it is removed, and for a module that never failed.
+    /// The default answers <c>null</c>, so an implementation without it keeps the previous behavior.
+    /// </summary>
+    /// <param name="moduleName">Name of the module.</param>
+    string? GetActivationError(string moduleName) => null;
+
+    /// <summary>
     /// Waits until every enqueued registry-event has been processed by the background consumer.
     /// Lets startup (and tests) wait for topology changes to settle instead of racing the handlers.
     /// </summary>

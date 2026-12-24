@@ -149,20 +149,8 @@ public class ContextsController : RedbController
             return null;
         }
 
-        var stateStore = Context.GetService<ITsakStateStore>();
-        if (stateStore is not null)
-        {
-            var suspendedPrefix = RoutesController.RouteSuspendedKeyPrefix + name + ":";
-            var startedPrefix = RoutesController.RouteStartedKeyPrefix + name + ":";
-
-            var suspended = await stateStore.GetByPrefixAsync(suspendedPrefix);
-            var started = await stateStore.GetByPrefixAsync(startedPrefix);
-
-            foreach (var key in suspended.Keys)
-                await stateStore.RemoveAsync(key);
-            foreach (var key in started.Keys)
-                await stateStore.RemoveAsync(key);
-        }
+        if (TsakNodeState.From(Context) is { } nodeState)
+            await nodeState.ResetRouteStatesAsync(name);
 
         var result = await mgr.RestartContextAsync(name);
         return result;

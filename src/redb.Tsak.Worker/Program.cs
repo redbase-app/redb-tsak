@@ -23,4 +23,6 @@ var builder = Host.CreateDefaultBuilder(args)
         services.AddTsakCluster(context.Configuration);
     });
 
-await builder.Build().RunAsync();
+// A host that fails (the database is not reachable at the start, for one) ends with one line and exit code 1.
+var host = builder.Build();
+return await redb.Tsak.Core.Services.HostRun.RunAsync("Tsak worker", () => host.RunAsync());

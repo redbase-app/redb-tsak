@@ -39,7 +39,7 @@ Guides: [DEPLOYMENT.md](DEPLOYMENT.md) · [MODULE_DEPLOYMENT.md](MODULE_DEPLOYME
 | | |
 |---|---|
 | **Module-based deployment** | Drop a package or a `.dll` into `modules/` — Tsak loads it, builds an `IRouteContext`, starts the routes. Update the DLL — Tsak hot-swaps it without dropping a single in-flight message in other contexts. |
-| **Three deployment modes** | `Standalone` (in-memory, no DB) · `Single-node + redb` (durable RTTI-storage state) · `Cluster` (leader election + automatic context redistribution across nodes). |
+| **Three deployment modes** | `Standalone` (in-memory, no DB) · `Single-node + redb` (durable RTTI-storage state) · `Cluster` (roles and replicas in one cluster, single-active routes that move to another node when theirs dies, schedules that fire once). |
 | **Two API modes** | `Full` (REST API + management) · `Headless` (`Tsak:Api:Enabled=false`: no port, embedded use). For read-only access issue a key with the `viewer` role: such a key can call `GET` endpoints only. |
 | **5-layer configuration** | Module ships defaults. DevOps overrides. Config hot-reloads. No code changes, no restarts. |
 | **Built-in observability** | Per-process metrics (CPU/RAM/threads/GC, 12h history), per-route metrics (count/error rate/latency), ring-buffer logs, OpenTelemetry traces, optional Prometheus scrape. |
@@ -66,7 +66,7 @@ Tsak is the missing piece between "a Worker Service" and "an enterprise ESB":
 |---|---|---|---|
 | Deploy a new pipeline | Redeploy whole process | `cp module.tpkg modules/` (hot-reload) | Vendor wizard, hours |
 | Stop one pipeline without affecting others | Custom code | `tsak context stop orders` | Vendor UI |
-| Distribute pipelines across nodes | Custom coordinator | Built-in leader election + auto-rebalance | Vendor cluster |
+| Distribute pipelines across nodes | Custom coordinator | Built-in: deploy a package to the nodes that should run it; replicas share queues and schedules, `.Cluster(true)` keeps a route on one of them with failover | Vendor cluster |
 | REST API for ops/CI | Build it yourself | 75 endpoints in 17 controllers, typed client | Yes, vendor-locked |
 | CLI for CI/CD | Build it yourself | `tsak` CLI, profiles, JSON output | Maybe |
 | Web dashboard | Build it yourself | Blazor Server dashboard | Yes, vendor-locked |
@@ -94,7 +94,7 @@ What Tsak adds **on top** of a plain `redb.Route` worker:
 | Add a route → redeploy the whole process. | Hot-reload one module without touching the others. |
 | One process = one bag of routes. | Multiple **named contexts**, each with its own properties, lifecycle and assembly load context. |
 | Stop one route = stop the process. | `tsak route stop <ctx> <id>` or `POST /api/routes/{id}/stop`. |
-| Distribute across nodes = roll your own coordinator. | Built-in leader election + per-context assignment across cluster nodes. |
+| Distribute across nodes = roll your own coordinator. | Built-in cluster: roles and replicas side by side, a single-active route with failover (`.Cluster(true)`), schedules that fire once across replicas. |
 | Schedule a job = wire Quartz yourself in `Program.cs`. | Every context gets its own scheduler with its first `cron:` route, schema auto-bootstrapped. |
 | Operate it = parse logs, build a dashboard, expose metrics yourself. | REST + CLI + Blazor + Prometheus + OTel out of the box. |
 
@@ -169,7 +169,7 @@ For the routing DSL itself (transports, EIP patterns, expressions, transactional
                 │  redb (Postgres or MSSQL)   │
                 │  - API keys (RedbApiKeyStore)   │
                 │  - Cluster topology (Tree)      │
-                │  - Lifecycle events             │
+                │  - Admin audit trail            │
                 │  - Idempotent state             │
                 │  - Quartz QRTZ_* tables         │
                 └─────────────────────────────────┘
@@ -895,7 +895,7 @@ auth model, and the extension points.
 | `/api/modules` | 6 | List / get / remove / upload / validate / rollback (signed; upload off by default) |
 | `/api/watchdog` | 6 | Status / alerts / enable / disable / alert-status / test-alert |
 | `/api/diagnostics` | 2 | Dump (cluster-wide) / route-level diagnostics |
-| `/api/lifecycle` | 1 | Recent lifecycle events (filtered) |
+| `/api/lifecycle` | 1 | Recent lifecycle events of the answering node (in memory, filtered) |
 | `/api/audit` | 1 | Persisted admin-action trail (filtered, paged; `admin` role) |
 | `/api/exchanges` | 3 | Dead-letter queue: list / replay / discard failed exchanges |
 | `/api/logs` | 3 | Tail (incremental) / list-files / download-file |
@@ -935,7 +935,7 @@ curl -s -X POST -H "Authorization: Bearer $KEY" \
 
 # Recent lifecycle events
 curl -s -H "Authorization: Bearer $KEY" \
-  "http://localhost:9090/api/lifecycle?contextName=orders&limit=20" | jq
+  "http://localhost:9090/api/lifecycle?context=orders&limit=20" | jq
 
 # Diagnostic dump (CPU profiles, GC info, thread states)
 curl -s -H "Authorization: Bearer $KEY" \
@@ -1031,7 +1031,7 @@ A separate Blazor Server process (`redb.Tsak.Web`) — works in two modes:
 | Page | Highlights |
 |---|---|
 | **Dashboard** | Cluster overview, status donut chart, sparkline metrics, node list grid (sortable, filterable, paginated). |
-| **Cluster** | 3-level topology tree (cluster → group → node), module assignment, per-node health, click-through to NodeDetail. |
+| **Cluster** | 3-level topology tree (cluster → group → node), the leader's module assignment records, per-node health, click-through to NodeDetail. |
 | **NodeDetail** | 5 tabs: Contexts · Scheduler · Modules · Monitoring · Logs. Live Chart.js graphs (CPU, GC, memory, threads), 10s auto-refresh. |
 | **Routes** | All routes across all contexts. Status, message count, error rate, click-through to route detail. |
 | **RouteView** | Per-route deep-dive: definition, current state, in-flight exchanges, recent diagnostics. |
@@ -1055,11 +1055,117 @@ Enable with `Tsak:Cluster:Enabled = true` and a Postgres/MSSQL connection string
 
 ### What you get
 
+- **Placement by deployment** — a worker runs the packages in its own `modules` folder. Nodes with the same packages are replicas of one role, nodes with different packages are different roles, and one cluster holds both ([What runs where](#what-runs-where)).
+- **Replicas that share the work** — the replicas of a role read a queue as competing consumers, and a `cron:` / `qtimer:` schedule on a shared Quartz store fires on one of them per fire.
+- **Single-active routes with failover** — a route marked `.Cluster(true)` is active on one of the nodes that have it; another takes it over when that node dies or is cordoned.
+- **One dashboard for every node** — each worker registers itself with periodic heartbeats; the dashboard lists the nodes of all groups with their health and metrics and switches to any of them. A node silent for `DeadNodeTimeoutSeconds` is marked dead.
+- **Operator state in the database** — API keys and the admin audit trail are shared by the whole cluster; a stop or a start of a context or a route is remembered for the node it was done on ([Stopping a context or a route](#stopping-a-context-or-a-route)).
 - **Leader election** — distributed lock in redb with TTL and epoch fencing. A new leader is elected automatically when the current one dies or loses its lock.
-- **Node registry** — each worker registers itself with periodic heartbeats. Dead nodes are evicted after `DeadNodeTimeoutSeconds`.
-- **Automatic module assignment** — the leader distributes modules across live nodes, one node per module (`Tsak:Cluster:Strategy`: `round-robin` or `least-loaded`). Modules are reassigned automatically when nodes join or leave.
 - **Hot-reload per node** — each node swaps a changed module on its own scan; Tsak does not sequence an update across nodes. To roll one out node by node, ask `GET /api/health/deploy/cluster` and cordon / uncordon each node in turn ([Deploy advice in a pipeline](DEPLOYMENT.md#deploy-advice-in-a-pipeline)).
 - **Cluster-wide diagnostics** — `tsak cluster overview` aggregates state from every node.
+
+### What runs where
+
+A node runs the modules it finds in its own `modules` folder, and nothing moves packages between nodes: you place a
+module by deploying its package. That gives two layouts, and one cluster can mix them:
+
+- **Replicas of a role** — the same packages on several nodes, for capacity and for failover.
+- **Nodes by role** — different packages on different nodes; a module runs only where its package is.
+
+```
+cluster "production", one database
+ ├── orders-1    modules/ Orders.tpkg     ┐ two replicas of the role "orders"
+ ├── orders-2    modules/ Orders.tpkg     ┘
+ └── reports-1   modules/ Reports.tpkg      the role "reports", one node
+```
+
+Among the nodes that have a route, its kind decides how many of them it is active on:
+
+| Route | On the nodes that have it |
+|---|---|
+| Marked `.Cluster(true)` (XML: `cluster="true"`) | Active on one node. The nodes that have the route compete for a lock named `route:{routeId}` in redb: the holder runs the consumer, the others keep the route stopped and try for the lock. A node without the package takes no part. |
+| `cron:` / `qtimer:` on a shared Quartz store (`AdoJobStore`, `clustered = true`) | Each fire runs on one of the nodes. Do not mark it `.Cluster(true)`: Tsak does not apply the mark there and logs a Warning. |
+| Queue consumer without the mark | Active on every node: the nodes read the queue as competing consumers. |
+| `timer:`, file polling, `http:` and the rest without the mark | Active on every node independently: the timer ticks on each node, each node polls the folder, each node listens. |
+
+#### Schedules and the scheduler name
+
+Every context has a Quartz scheduler of its own, named `{quartz.scheduler.instanceName}-{context}`; the shipped
+`instanceName` becomes `TsakScheduler-{ClusterName}`. On a shared store the nodes whose schedulers carry the same name
+form one Quartz cluster, and a fire runs on one of them. Two rules follow:
+
+- **Replicas of a role keep one name and the same schedules.** That is what makes a schedule fire once. A node that
+  takes a fire of a job it has no route for skips it and logs a Warning ("which runs no consumer for it"): nodes that
+  share a scheduler name must carry the same schedules.
+- **Roles are separate by their context names.** `orders` and `reports` above run different contexts, so their
+  schedulers have different names and never see each other's jobs. Where two roles do run a context of the same name
+  with different schedules, give each role its own `quartz.scheduler.instanceName`. Two nodes with the same schedule
+  under two names each fire it: that is two roles, not two replicas.
+
+#### When a node dies
+
+- **A `.Cluster(true)` route** moves to another node that has it once the lock of the dead node expires. The holder
+  renews the lock every `HeartbeatIntervalSeconds` (15) for `LeaderLockTtlSeconds` (30), and the others try for it
+  every `HeartbeatIntervalSeconds`: with the defaults the route is back between 15 and 45 seconds after the death.
+  Three kills of the holder on a two-node stand gave 20, 27 and 28 seconds. If the dead node was the only one with
+  the package, the route is down until that node is back.
+- **A `cron:` / `qtimer:` route** goes on firing on the remaining nodes of its scheduler name; Quartz frees the
+  triggers the dead node had taken at its next check-in. A job run that was in work on the dead node is not repeated:
+  that run is lost with the node.
+- **The other routes** go on running on the remaining nodes. The modules there are not restarted.
+
+#### Taking a node out on purpose
+
+Cordon the node (`tsak cluster cordon`, `POST /api/cluster/nodes/{nodeId}/cordon`): it stops the consumer of every
+`.Cluster(true)` route it holds, then releases the lock, and another node takes the route at its next try, so the
+route is never active on two nodes. A cordoned node does not try for route locks until it is uncordoned, and tries
+for them again from then on; its other routes keep running. A node that stops cleanly releases its locks the same way.
+
+The node reads its cordon at its next heartbeat, its route then stops at the next pass of its lock loop, and the other
+node takes the lock at its next try: each step waits up to `HeartbeatIntervalSeconds` (15). Three cordons of the
+holder on a two-node stand moved the route in 5, 9 and 19 seconds, with 1 to 14 seconds between the last run on the
+cordoned node and the first on the other. Uncordoned, the node stays in reserve while the other holds the route, and
+took it 35 seconds after the holder was killed.
+
+#### Stopping a context or a route
+
+A stop or a start through the API, the CLI or the dashboard acts on the node it is sent to, and that node remembers
+it: a context stopped on `orders-1` stays stopped there over a restart of `orders-1` and goes on running on
+`orders-2`. To stop it everywhere, stop it on every node that has it. The same holds for a single route, and for a
+route started against a definition with `AutoStart(false)`.
+
+Stopping a `.Cluster(true)` route on the node that holds it hands the route over: that node stops trying for the
+lock, another node that has the route takes it at its next try, and the first node stays out, over its own restarts
+too, until the route is started on it again; it then waits for the lock like the others. To stop such a route
+altogether, stop it on every node that has it.
+
+The record is kept under the node id (`Tsak:Cluster:NodeId`, the host name when it is not set) and lives as long as
+that id does. A node that comes back under another id (a re-created container without a fixed `NodeId`, a pod of a
+Deployment) has no record of its own and starts everything its configuration says: give the nodes fixed ids where a
+stop must outlive them. Removing a node from the registry (`DELETE /api/cluster/nodes/{nodeId}`) removes its records.
+A restart the watchdog does itself changes no record. Without a cluster there is one node and one record.
+
+#### Groups
+
+`Tsak:Cluster:GroupName` splits the nodes of one cluster. Each group has its own leader, its own node list (heartbeats
+and dead-node marking), its own route locks and its own assignment records: a `.Cluster(true)` route deployed in two
+groups is active once in each. Start a second group when two sets of nodes must each keep their own active copy of
+the same single-active routes (two sites, two environments on one database) and still be seen on one dashboard.
+
+Not split by group, shared by the whole cluster: the Quartz scheduler names (a schedule of the same context fires once
+across groups unless the groups use different `quartz.scheduler.instanceName`), the admin audit trail and the API
+keys. The start / stop state of contexts and routes belongs to a node, whatever its group.
+
+#### The leader and the assignment records
+
+The leader is not part of any of the above: route locks and Quartz work the same on every node and go on working
+while a new leader is elected. The leader does three things for its group: it marks a node whose heartbeat stopped
+as dead, it keeps the module assignment records, and it is the only node that accepts `POST /api/cluster/rebalance`.
+
+The module assignment records (the "Module assignments" table on the dashboard's Cluster page, written by the
+leader with `Tsak:Cluster:Strategy`) are the leader's bookkeeping of its own modules over the nodes of the group; they
+do not decide where a module runs. With different packages per node a record can name a node that does not have the
+package: that node ignores it.
 
 ### Topology in redb
 
@@ -1133,11 +1239,11 @@ All cluster coordination is hidden behind interfaces in `redb.Tsak.Core.Pro`:
 | `ILeaderElection` | `RedbLeaderElection` (epoch-fenced lock in redb) |
 | `IDistributedLock` | `RedbDistributedLock` (TTL row in redb) |
 | `INodeRegistry` | `RedbNodeRegistry` (heartbeat rows) |
-| `IClusterCoordinator` | `ClusterCoordinator` (background loop; computes the assignments) |
+| `IClusterCoordinator` | `ClusterCoordinator` (background loop: heartbeat, leader duties, assignment records) |
 | `IClusterBootstrap` | `RedbClusterBootstrap` |
-| `IAssignmentManager` | `RedbAssignmentManager` (module-to-node records, one node per module, epoch-fenced) |
+| `IAssignmentManager` | `RedbAssignmentManager` (the leader's module-to-node records; they do not decide where a module runs) |
 
-The assignment strategy is `Tsak:Cluster:Strategy`: `round-robin` (default) or `least-loaded`.
+`Tsak:Cluster:Strategy` (`round-robin` by default, or `least-loaded`) is how the leader spreads those records over the nodes. Where routes run is described in [What runs where](#what-runs-where).
 
 These are interfaces you can implement. `AddTsakCluster()` registers the redb implementations, so register your own
 **after** that call: the last registration of a service is the one resolved. The `ClusterCoordinator` only talks to
@@ -1229,7 +1335,7 @@ public class MyHook : ITsakLifecycleHook
 builder.Services.AddSingleton<ITsakLifecycleHook, MyHook>();
 ```
 
-Every start / stop / error event is also persisted by `LifecycleAuditService` and queryable through `/api/lifecycle`.
+Every start / stop / error event of a context or a route is also recorded by `LifecycleAuditService` and returned by `/api/lifecycle`. The feed is kept in the memory of the node: its last 1000 events, empty again after a restart, and each node of a cluster answers with its own. The admin-action trail (`/api/audit`) is a different journal, and that one is stored in the database.
 
 ---
 
@@ -1351,7 +1457,7 @@ The `routes` check is **Unhealthy** while a started context has an `Errored` rou
 
 - Per-route diagnostic dumps via `/api/contexts/{ctx}/routes/{id}/diagnostics`.
 - Cluster-wide dumps via `/api/diagnostics/dump`.
-- Lifecycle events feed (route start/stop/restart, hot-swap, cluster reassignment, watchdog alerts).
+- Lifecycle events feed (`/api/lifecycle`): context started / stopped / removed, route started / stopped / suspended / errored, exchange timed out, and from the watchdog: exchange hung (once per hang) and watchdog auto-restart (written before the context it restarts stops).
 - In-flight exchange tracking — see exactly which messages are sitting where right now.
 
 ---
@@ -1415,7 +1521,7 @@ For production single-node deployments where state must survive restarts.
 }
 ```
 
-API keys persist. Quartz jobs persist. Lifecycle events persist. Module assignments persist. One node, durable state.
+API keys persist. Quartz jobs persist. The admin audit trail persists. One node, durable state.
 
 ### Recipe C — Cluster
 
@@ -1440,7 +1546,7 @@ For HA and horizontal scaling. Same `appsettings` on every node, only `NodeId` a
 }
 ```
 
-Start three workers. They'll discover each other through the shared redb store, elect a leader and distribute your modules. Each node hot-swaps a changed package on its own; to update without downtime, deploy node by node as [Deploy advice in a pipeline](DEPLOYMENT.md#deploy-advice-in-a-pipeline) describes.
+Start three workers. They'll discover each other through the shared redb store and elect a leader. Every worker runs the packages in its own `modules` folder: deploy the same packages to all three for three replicas, or different packages for nodes by role. Which routes then run on one node and which on all is in [What runs where](#what-runs-where). Each node hot-swaps a changed package on its own; to update without downtime, deploy node by node as [Deploy advice in a pipeline](DEPLOYMENT.md#deploy-advice-in-a-pipeline) describes.
 
 ---
 
@@ -1574,7 +1680,7 @@ spec:
 
 ### Pod identity in cluster mode
 
-StableNode IDs across pod restarts matter for assignment continuity. Inject pod metadata via the downward API and bind `NodeId` to `metadata.name`:
+A node id that stays across pod restarts lets a restarted node take its own records and Quartz triggers back ([Node identity and Quartz instance](#node-identity-and-quartz-instance)). Inject pod metadata via the downward API and bind `NodeId` to `metadata.name`:
 
 ```yaml
 env:
@@ -1590,7 +1696,7 @@ env:
     value: http://$(POD_IP):9090
 ```
 
-Use a **StatefulSet** (or a Deployment + headless service) for predictable pod names. Tsak treats `Tsak:Cluster:NodeId` as the cluster identity — mapping it to `metadata.name` keeps assignment stable across restarts.
+Use a **StatefulSet** (or a Deployment + headless service) for predictable pod names. Tsak treats `Tsak:Cluster:NodeId` as the cluster identity — mapping it to `metadata.name` keeps it the same across restarts.
 
 ### Prometheus scraping
 
@@ -1651,8 +1757,8 @@ What stays is what a module puts beyond the host's reach: a static of a library 
 **What happens to in-flight messages during hot-swap?**
 The old context drains (existing exchanges complete). The new context starts in parallel. Once the new context is healthy and `StartupTimeoutSeconds` elapses, the old context is retired. Zero message loss for transports that support graceful shutdown.
 
-**Can I write my own assignment strategy?**
-Two strategies ship, chosen with `Tsak:Cluster:Strategy`: `round-robin` (default) and `least-loaded`. `ClusterCoordinator` computes the assignments and `IAssignmentManager` stores them; for a placement of your own, implement `IClusterCoordinator` (see [Pluggable cluster backends](#pluggable-cluster-backends)).
+**Can I pin a module to one node?**
+Yes: deploy its package to that node only. A node runs the packages in its own `modules` folder, and nothing moves them between nodes. To keep one route on a single node while the package is on several, mark the route `.Cluster(true)`; a `cron:` / `qtimer:` route on a shared Quartz store already fires once per fire ([What runs where](#what-runs-where)). `Tsak:Cluster:Strategy` only shapes the leader's module assignment records, which do not decide where a module runs.
 
 **Does Tsak support multi-region clusters?**
 Out of the box, no. The cluster coordination assumes low-latency access to the shared redb database. For multi-region, run one cluster per region and federate above the Tsak layer (e.g. via `redb.Route.RabbitMQ` shovels).
@@ -1668,7 +1774,6 @@ Not yet. The API is documented in [API_GUIDE.md](API_GUIDE.md) and exposed via t
 ## Roadmap
 
 - OpenAPI / Swagger generation for the REST API
-- Weighted cluster assignment strategies (CPU + memory composite)
 - Batch operations (`POST /api/contexts/batch/start`)
 - Webhook subscriptions for lifecycle events (push instead of poll)
 - Live config editor in the dashboard

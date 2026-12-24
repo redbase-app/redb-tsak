@@ -52,7 +52,7 @@ start, which would defeat the point. The consequences, all deliberate:
 | `Tsak:Auth:Enabled=false` | The management API on `9090` answers **without a key**: stop contexts, upload modules, issue keys, dump config. The node logs a `SECURITY:` warning at every start saying exactly this. | Set `Tsak__Auth__BootstrapKey` to a key of your own, 16 characters or more: that one variable turns authentication on and makes the value an administrator key (see "The first API key" in §4). |
 | `Tsak:Api:Host=0.0.0.0` | The API listens on every interface of the container — it has to, or a published port would reach nothing. Outside a container the code default is loopback (`127.0.0.1`). | Publish the port only where it belongs: `-p 127.0.0.1:9090:9090`, a private network, or behind a proxy that terminates TLS (§5). |
 | Dashboard login `admin` / `admin` | Anyone reaching `8085` administers the node. | `Tsak__Web__AdminLogin` / `Tsak__Web__AdminPassword`. |
-| SQLite at `/app/redb.db` | State lives inside the container and goes away with it. | Mount it: `-v tsak-data:/app` keeps the store and the logs, or point `ConnectionStrings__Sqlite` at a path you mount (`Data Source=/data/redb.db` with `-v tsak-data:/data`). |
+| SQLite at `/app/worker/redb.db` (stack image; `/app/redb.db` in the worker image) | State lives inside the container and goes away with it. | Point `ConnectionStrings__Sqlite` at a path you mount: `Data Source=/data/redb.db` with `-v tsak-data:/data`. Do not mount a volume over `/app` or `/app/worker` (§3). |
 
 ```bash
 # The same quick start, but reachable only from this machine and with a key required.
@@ -60,7 +60,8 @@ KEY="$(openssl rand -hex 32)"   # keep it: this is the administrator key of the 
 docker run --rm -p 127.0.0.1:9090:9090 -p 127.0.0.1:8085:8085 \
   -e Tsak__Auth__BootstrapKey="$KEY" \
   -e Tsak__Web__AdminPassword="$(openssl rand -hex 16)" \
-  -v tsak-data:/app \
+  -e ConnectionStrings__Sqlite="Data Source=/data/redb.db" \
+  -v tsak-data:/data \
   ghcr.io/redbase-app/redb-tsak-stack:<version>
 
 curl -H "X-Api-Key: $KEY" http://127.0.0.1:9090/api/system/health   # 200; without the header: 401
@@ -101,12 +102,19 @@ docker run -p 9090:9090 \
   -e Tsak__Storage__Type=Redb \
   -e Tsak__Redb__Provider=postgres \
   -e ConnectionStrings__Postgres="Host=pg;Port=5432;Username=tsak;Password=secret;Database=redb" \
-  -v tsak_data:/app  \
+  -v tsak_logs:/app/Logs \
   ghcr.io/redbase-app/redb-tsak-worker:<version>
 ```
 
-> SQLite file: mount a volume to persist `redb.db` (it's written in the worker's working dir,
-> `/app` for the worker image, `/app/worker` for the stack image).
+> SQLite file: `redb.db` is written in the worker's working dir, `/app` for the worker image, `/app/worker` for the
+> stack image. To persist it, move it to a path of its own and mount that:
+> `-e ConnectionStrings__Sqlite="Data Source=/data/redb.db" -v tsak-data:/data`.
+>
+> **Never mount a volume over `/app` or `/app/worker`.** That folder holds the application itself. A named volume
+> takes a copy of it at the first start and keeps it, so after `docker pull` of a newer image the container still
+> runs the old version from the volume, with no error. If a deployment already has such a volume: copy `redb.db`
+> (with `redb.db-wal` and `redb.db-shm`, the container stopped) out of it, remove the volume, and start with the
+> `/data` mount above. `GET /api/system/info` shows the version that actually runs.
 
 ---
 
@@ -146,7 +154,7 @@ Tsak:Cluster:Enabled   ->  Tsak__Cluster__Enabled
 | `HeartbeatIntervalSeconds` | `15` | Heartbeat write cadence. |
 | `DeadNodeTimeoutSeconds` | `60` | No heartbeat for this long ⇒ node is dead. |
 | `LeaderLockTtlSeconds` | `30` | Leader lease TTL (re-election after expiry). |
-| `Strategy` | `round-robin` | Work distribution across nodes. |
+| `Strategy` | `round-robin` | How the leader spreads its module assignment records over the nodes (`round-robin` or `least-loaded`). It does not decide where modules run: a node runs the packages in its own `modules` folder. |
 
 ### `Tsak:Api` — management / REST API
 | Key | Default | Meaning |
@@ -344,6 +352,12 @@ pointing at the **same redb store** (use Postgres/MSSql, §3) with the same
 `ClusterName`/`GroupName` and an empty `NodeId` (each self-assigns); they join automatically, as
 many as you need. Run standalone with `Tsak__Cluster__Enabled=false`.
 
+A node runs the packages in its own `modules` folder: the same packages on several nodes make replicas of a role,
+different packages make nodes by role, and one cluster can hold both. Among replicas a queue is read by competing
+consumers, a `cron:` / `qtimer:` schedule fires once, and a route marked `.Cluster(true)` is active on one node and
+moves to another when that node dies. The README has the table, the scheduler-name rule, groups and the timings:
+[What runs where](README.md#what-runs-where).
+
 ### Quartz: a scheduler per context
 
 Each context runs its own Quartz scheduler, named `{instanceName}-{context}` (`TsakScheduler-{ClusterName}-{context}`
@@ -536,8 +550,9 @@ services:
       - "8085:8085"      # dashboard
     environment:
       - Tsak__Web__AdminPassword=CHANGE_ME
+      - ConnectionStrings__Sqlite=Data Source=/data/redb.db
     volumes:
-      - tsak_data:/app/worker            # persists redb.db (SQLite)
+      - tsak_data:/data                  # persists redb.db (SQLite); never mount over /app/worker (§3)
       - ./modules:/app/worker/modules:ro # your .tpkg modules (optional, §7)
     restart: unless-stopped
 volumes:
@@ -599,5 +614,6 @@ cosign verify --key cosign.pub ghcr.io/redbase-app/redb-tsak-worker:<version>
 |---------|-------|-----|
 | Dashboard login button does nothing | Blazor WebSocket not proxied | §5 — add `Upgrade`/`Connection` headers; use the `ASPNETCORE_PATHBASE` path |
 | `failed to ensure schema` / Npgsql connection refused | worker pointed at a Postgres that isn't reachable | check `ConnectionStrings`, or use SQLite (§3) |
+| The version did not change after pulling a newer image | a named volume mounted over `/app` or `/app/worker` keeps the old application files | §3 — move `redb.db` to a `/data` mount, remove the old volume |
 | Connectors missing after mounting a volume | bind-mounted `Libs/` and hid `Libs/shared` | §7 — mount `modules/`, never `Libs/` |
 | `REDB.PRO TRIAL MODE` / 1024 req/day | a build that is not a released redb package (a local or modified build) | use the released packages and images, which run Pro without a key (§9) |

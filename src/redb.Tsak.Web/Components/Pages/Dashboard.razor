@@ -30,7 +30,9 @@ else if (_topology is not null)
             </div>
         </TsakCard>
         <TsakCard Title="Groups" Icon="cluster" Value="@_topology.Groups.Count.ToString()" />
-        <TsakCard Title="Assignments" Icon="package" Value="@_topology.Assignments.Count.ToString()" />
+        <TsakCard Title="Assignments" Icon="package">
+            <span class="card-value" title="@AssignmentsNote.Text">@_topology.Assignments.Count</span>
+        </TsakCard>
     </div>
 
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); margin-bottom: var(--space-6);">

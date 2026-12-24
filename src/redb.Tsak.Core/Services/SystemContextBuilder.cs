@@ -700,6 +700,7 @@ public class SystemContextBuilder
         TryRegisterService<RouteWatchdogService>(context);
         TryRegisterService<LifecycleAuditService>(context);
         TryRegisterService<ITsakStateStore>(context);
+        TryRegisterService<ITsakCoordinator>(context);
         TryRegisterService<AuditQueryService>(context);
         TryRegisterService<Monitoring.Alerts.AlertDispatcher>(context);
         TryRegisterService<Modules.ModuleUploadService>(context);

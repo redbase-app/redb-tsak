@@ -23,8 +23,8 @@ deploy/
 
 ## Clustering — one node out of the box
 
-The Tsak cluster is **redb-backed**: leader election, heartbeats and round-robin route
-distribution live in the redb store (this is **not** Quartz clustering, which stays off on
+The Tsak cluster is **redb-backed**: leader election, heartbeats and the locks of
+single-active routes live in the redb store (this is **not** Quartz clustering, which stays off on
 SQLite). The shipped `appsettings.json` is already wired for it, so there is nothing to turn on:
 
 - `Tsak:Redb:UsePro: true` — Pro, including `tsak.cluster`, is **free of charge and unrestricted**: it needs no
@@ -32,7 +32,8 @@ SQLite). The shipped `appsettings.json` is already wired for it, so there is not
 - `Tsak:Cluster:Enabled: true`, on an embedded **SQLite** store (zero external dependencies).
 
 So a **single Worker process is already a working one-node cluster** — start it and it elects
-itself leader and begins distributing routes. Add as many nodes as you like — they point at the
+itself leader. A node runs the packages in its own `modules` folder; a route marked `.Cluster(true)` is active on one
+node at a time. Add as many nodes as you like — they point at the
 **same redb database**, share `ClusterName`/`GroupName`, each with an empty `NodeId`
 (self-assigned), and join automatically.
 

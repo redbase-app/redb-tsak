@@ -20,10 +20,10 @@
 
   <!-- Microsoft.Extensions.* and Microsoft.AspNetCore.* (the .NET 10 servicing line shared by all modules). -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.16" />
   </ItemGroup>
 
   <!--
@@ -66,7 +66,7 @@
     <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
     <PackageVersion Include="Spectre.Console" Version="0.57.2" />
     <PackageVersion Include="System.CommandLine" Version="2.0.13" />
-    <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <!--
@@ -84,21 +84,21 @@
 
   <!-- redb packages: the monorepo ProjectReferences, rewritten for the public repository. -->
   <ItemGroup>
-    <PackageVersion Include="redb.Core" Version="4.8.1" />
-    <PackageVersion Include="redb.Core.Pro" Version="4.8.1" />
-    <PackageVersion Include="redb.MSSql" Version="4.8.1" />
-    <PackageVersion Include="redb.MSSql.Pro" Version="4.8.1" />
-    <PackageVersion Include="redb.Postgres" Version="4.8.1" />
-    <PackageVersion Include="redb.Postgres.Pro" Version="4.8.1" />
-    <PackageVersion Include="redb.Route.Core" Version="4.8.1" />
-    <PackageVersion Include="redb.Route.Http" Version="4.8.1" />
-    <PackageVersion Include="redb.Route.Quartz" Version="4.8.1" />
-    <PackageVersion Include="redb.Route.Sql" Version="4.8.1" />
-    <PackageVersion Include="redb.Route.Xml" Version="4.8.1" />
-    <PackageVersion Include="redb.SQLite" Version="4.8.1" />
-    <PackageVersion Include="redb.SQLite.Pro" Version="4.8.1" />
-    <PackageVersion Include="redb.Tsak.Core.Pro" Version="4.8.1" />
-    <PackageVersion Include="redb.Tsak.Web.Pro" Version="4.8.1" />
+    <PackageVersion Include="redb.Core" Version="4.8.2" />
+    <PackageVersion Include="redb.Core.Pro" Version="4.8.2" />
+    <PackageVersion Include="redb.MSSql" Version="4.8.2" />
+    <PackageVersion Include="redb.MSSql.Pro" Version="4.8.2" />
+    <PackageVersion Include="redb.Postgres" Version="4.8.2" />
+    <PackageVersion Include="redb.Postgres.Pro" Version="4.8.2" />
+    <PackageVersion Include="redb.Route.Core" Version="4.8.2" />
+    <PackageVersion Include="redb.Route.Http" Version="4.8.2" />
+    <PackageVersion Include="redb.Route.Quartz" Version="4.8.2" />
+    <PackageVersion Include="redb.Route.Sql" Version="4.8.2" />
+    <PackageVersion Include="redb.Route.Xml" Version="4.8.2" />
+    <PackageVersion Include="redb.SQLite" Version="4.8.2" />
+    <PackageVersion Include="redb.SQLite.Pro" Version="4.8.2" />
+    <PackageVersion Include="redb.Tsak.Core.Pro" Version="4.8.2" />
+    <PackageVersion Include="redb.Tsak.Web.Pro" Version="4.8.2" />
   </ItemGroup>
 </Project>
 

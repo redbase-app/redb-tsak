@@ -51,7 +51,7 @@ services:
       Tsak__Redb__UsePro: "true"
       # The scheduler keeps its jobs in the same Postgres database: clustered mode lets a second worker share it.
       Quartz__quartz.jobStore.clustered: "true"
-      ConnectionStrings__Postgres: Host=${DB_HOST:-postgres};Port=5432;Username=${DB_USER:-tsak};Password=${DB_PASSWORD:-};Database=${DB_NAME:-redb};Pooling=true
+      ConnectionStrings__Postgres: Host=${DB_HOST:-postgres};Port=${DB_PORT:-5432};Username=${DB_USER:-tsak};Password=${DB_PASSWORD:-};Database=${DB_NAME:-redb};Pooling=true
       # The same two settings as in the standalone worker above.
       Tsak__Auth__BootstrapKey: ${TSAK_API_KEY:-}
       Tsak__Auth__Secret: ${TSAK_AUTH_SECRET:-}

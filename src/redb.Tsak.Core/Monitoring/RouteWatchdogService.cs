@@ -18,6 +18,7 @@ public sealed class RouteWatchdogService : BackgroundService
     private readonly ILogger<RouteWatchdogService> _logger;
     private readonly WatchdogOptions _options;
     private readonly Alerts.AlertDispatcher? _alerts;
+    private readonly LifecycleAuditService? _lifecycle;
 
     private readonly object _lock = new();
     private volatile bool _enabled;
@@ -32,6 +33,10 @@ public sealed class RouteWatchdogService : BackgroundService
     // Planned waits already written to the log (exchange id and the wait's end): one line per wait, not one per scan.
     private readonly HashSet<string> _announcedWaits = new(StringComparer.Ordinal);
 
+    // Hung exchanges already written to the lifecycle feed (context, route, exchange id): one event per hang, not one
+    // per scan. A key is forgotten when the exchange is no longer hung, so a later hang is recorded again.
+    private readonly HashSet<string> _recordedHung = new(StringComparer.Ordinal);
+
     public RouteWatchdogService(
         ITsakContextManager contextManager,
         ILogger<RouteWatchdogService> logger,
@@ -43,6 +48,21 @@ public sealed class RouteWatchdogService : BackgroundService
         _options = options.Value;
         _enabled = _options.Enabled;
         _alerts = alerts;
+    }
+
+    /// <summary>
+    /// The watchdog with the lifecycle feed: a hung exchange and an automatic restart of its context are recorded
+    /// there (<see cref="LifecycleEventType.ExchangeHung"/>, <see cref="LifecycleEventType.WatchdogAutoRestart"/>).
+    /// </summary>
+    public RouteWatchdogService(
+        ITsakContextManager contextManager,
+        ILogger<RouteWatchdogService> logger,
+        IOptions<WatchdogOptions> options,
+        LifecycleAuditService lifecycle,
+        Alerts.AlertDispatcher? alerts = null)
+        : this(contextManager, logger, options, alerts)
+    {
+        _lifecycle = lifecycle;
     }
 
     /// <summary>Enables the watchdog at runtime.</summary>
@@ -125,6 +145,7 @@ public sealed class RouteWatchdogService : BackgroundService
         // repeatedly killing freshly arrived in-flight work.
         var restartedThisScan = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var seenWaits = new HashSet<string>(StringComparer.Ordinal);
+        var seenHung = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var (contextName, context) in _contextManager.GetAllContexts())
         {
@@ -165,10 +186,22 @@ public sealed class RouteWatchdogService : BackgroundService
                         ElapsedSeconds = elapsed.TotalSeconds
                     });
 
+                    var hungKey = $"{contextName}|{inflight.RouteId}|{inflight.ExchangeId}";
+                    seenHung.Add(hungKey);
+                    if (_recordedHung.Add(hungKey))
+                        _lifecycle?.Record(new LifecycleEvent(now, contextName, inflight.RouteId,
+                            LifecycleEventType.ExchangeHung,
+                            $"Exchange {inflight.ExchangeId} hung for {elapsed.TotalSeconds:F0}s"));
+
                     if (_options.AutoRestartHungRoutes && !ct.IsCancellationRequested
                         && contextName != "_system" // never auto-restart the management API context
                         && restartedThisScan.Add(contextName))
                     {
+                        // Recorded before the restart, so the cause stands in the feed ahead of the context's own
+                        // stopped and started events.
+                        _lifecycle?.Record(new LifecycleEvent(DateTime.UtcNow, contextName, inflight.RouteId,
+                            LifecycleEventType.WatchdogAutoRestart,
+                            $"Context restarted by the watchdog: exchange {inflight.ExchangeId} hung for {elapsed.TotalSeconds:F0}s"));
                         await TryAutoRestartRouteAsync(contextName, inflight.RouteId, ct);
                     }
                 }
@@ -193,6 +226,7 @@ public sealed class RouteWatchdogService : BackgroundService
 
         // Waits that ended are forgotten, so the set holds only the current ones.
         _announcedWaits.IntersectWith(seenWaits);
+        _recordedHung.IntersectWith(seenHung);
 
         lock (_lock)
         {
@@ -247,7 +281,7 @@ public sealed class RouteWatchdogService : BackgroundService
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(_options.AutoRestartTimeoutSeconds));
 
-            await _contextManager.RestartContextAsync(contextName, cts.Token);
+            await _contextManager.RestartContextAsync(contextName, recordAutoStart: false, cts.Token);
             Interlocked.Increment(ref _autoRestartsPerformed);
 
             _logger.LogInformation("Auto-restart completed for context {Context}", contextName);
@@ -266,7 +300,7 @@ public sealed class RouteWatchdogService : BackgroundService
                 contextName, _options.AutoRestartTimeoutSeconds);
             try
             {
-                await _contextManager.StartContextAsync(contextName, ignoreAutoStart: true);
+                await _contextManager.StartContextAsync(contextName, ignoreAutoStart: true, recordAutoStart: false);
                 _logger.LogInformation("Recovery start completed for context {Context}", contextName);
             }
             catch (Exception ex)

@@ -1,4 +1,4 @@
-using redb.Route.Controllers;
+﻿using redb.Route.Controllers;
 using redb.Route.Controllers.Attributes;
 using redb.Route.Core;
 using redb.Tsak.Contracts;
@@ -24,16 +24,7 @@ public class RoutesController : RedbController
     private ITsakContextManager GetManager() => Context.GetService<ITsakContextManager>()
         ?? throw new InvalidOperationException("ITsakContextManager not registered in context");
 
-    private ITsakStateStore? GetStateStore() => Context.GetService<ITsakStateStore>();
-
-    internal const string RouteSuspendedKeyPrefix = "route:suspended:";
-    internal const string RouteStartedKeyPrefix = "route:started:";
-
-    internal static string RouteSuspendedKey(string contextName, string routeId) =>
-        $"{RouteSuspendedKeyPrefix}{contextName}:{routeId}";
-
-    internal static string RouteStartedKey(string contextName, string routeId) =>
-        $"{RouteStartedKeyPrefix}{contextName}:{routeId}";
+    private TsakNodeState? GetNodeState() => TsakNodeState.From(Context);
 
     private ContextInfoCollector GetCollector() => Context.GetService<ContextInfoCollector>()
         ?? new ContextInfoCollector(GetManager());
@@ -106,12 +97,8 @@ public class RoutesController : RedbController
         await ctx.ResumeRoute(routeId);
 
         // Persist route state for context restart
-        var stateStore = GetStateStore();
-        if (stateStore is not null)
-        {
-            await stateStore.RemoveAsync(RouteSuspendedKey(name, routeId));
-            await stateStore.SetAsync(RouteStartedKey(name, routeId), "true");
-        }
+        if (GetNodeState() is { } nodeState)
+            await nodeState.SetRouteStartedAsync(name, routeId);
 
         return new RouteActionResponse { RouteId = routeId, Status = route.Status.ToString() };
     }
@@ -151,12 +138,8 @@ public class RoutesController : RedbController
         await ctx.StopRoute(routeId, timeout);
 
         // Persist suspended state so route stays stopped on context restart
-        var stateStore = GetStateStore();
-        if (stateStore is not null)
-        {
-            await stateStore.SetAsync(RouteSuspendedKey(name, routeId), "true");
-            await stateStore.RemoveAsync(RouteStartedKey(name, routeId));
-        }
+        if (GetNodeState() is { } nodeState)
+            await nodeState.SetRouteSuspendedAsync(name, routeId);
 
         return new RouteActionResponse { RouteId = routeId, Status = route.Status.ToString() };
     }
@@ -270,12 +253,8 @@ public class RoutesController : RedbController
         await ctx.StopRoute(routeId, TimeSpan.Zero);
 
         // Persist suspended state so route stays stopped on context restart
-        var stateStore = GetStateStore();
-        if (stateStore is not null)
-        {
-            await stateStore.SetAsync(RouteSuspendedKey(name, routeId), "true");
-            await stateStore.RemoveAsync(RouteStartedKey(name, routeId));
-        }
+        if (GetNodeState() is { } nodeState)
+            await nodeState.SetRouteSuspendedAsync(name, routeId);
 
         // Record in audit trail
         var auditService = Context.GetService<LifecycleAuditService>();

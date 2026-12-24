@@ -39,6 +39,14 @@ public class TsakCoordinator : ITsakCoordinator, IDisposable
 
     // module → context name mapping
     private readonly ConcurrentDictionary<string, string> _moduleContextMap = new(StringComparer.OrdinalIgnoreCase);
+    // module → the context and version of its last successful initialization; an entry goes away when the
+    // module fails to initialize or is removed. Read by IsModuleRunning.
+    private readonly ConcurrentDictionary<string, (string Context, string Version)> _initializedModules =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    // The error text of a module whose last activation failed. Only the text: the exception itself may hold
+    // types of the module's load context.
+    private readonly ConcurrentDictionary<string, string> _activationErrors = new(StringComparer.OrdinalIgnoreCase);
     // contextName → first moduleName that claimed it (for collision detection)
     private readonly ConcurrentDictionary<string, string> _claimedContextNames = new(StringComparer.OrdinalIgnoreCase);
     // Per-context lock: serializes RecreateContextWithModulesAsync and ProcessModuleRemovedAsync
@@ -292,6 +300,9 @@ public class TsakCoordinator : ITsakCoordinator, IDisposable
     {
         _logger.LogInformation("Processing removed module {Module}", moduleName);
 
+        _initializedModules.TryRemove(moduleName, out _);
+        _activationErrors.TryRemove(moduleName, out _);
+
         if (!_moduleContextMap.TryRemove(moduleName, out var contextName))
             return;
 
@@ -345,6 +356,16 @@ public class TsakCoordinator : ITsakCoordinator, IDisposable
             await RecreateContextWithModulesAsync(contextName, allModules);
         }
     }
+
+    /// <inheritdoc />
+    public string? GetActivationError(string moduleName) =>
+        _activationErrors.TryGetValue(moduleName, out var error) ? error : null;
+
+    /// <inheritdoc />
+    public bool IsModuleRunning(ITsakModule module) =>
+        _initializedModules.TryGetValue(module.ModuleName, out var initialized)
+        && string.Equals(initialized.Version, module.Version, StringComparison.Ordinal)
+        && _contextManager.GetContext(initialized.Context) is { IsStarted: true };
 
     /// <summary>
     /// Stops, removes, recreates, initializes all modules, and starts a context.
@@ -406,14 +427,23 @@ public class TsakCoordinator : ITsakCoordinator, IDisposable
         {
             try
             {
+                // The module belongs to this context from here on, whether it comes up or not: a module that failed
+                // has to be found here again when its next version arrives or when it is removed. Recorded only
+                // after a success, a failed module of an anonymous context left that context behind, stopped and
+                // empty, and its next version got a second one.
+                _moduleContextMap[module.ModuleName] = contextName;
+
                 // Awaited: the context starts only after an async module has finished its setup.
                 await module.InitializeAsync(context).ConfigureAwait(false);
-                _moduleContextMap[module.ModuleName] = contextName;
+                _initializedModules[module.ModuleName] = (contextName, module.Version);
+                _activationErrors.TryRemove(module.ModuleName, out _);
                 _logger.LogInformation("Initialized module {Module} in context {Context}",
                     module.ModuleName, contextName);
             }
             catch (Exception ex)
             {
+                _initializedModules.TryRemove(module.ModuleName, out _);
+                _activationErrors[module.ModuleName] = ex.Message;
                 _logger.LogError(ex, "Failed to initialize module {Module} in context {Context}",
                     module.ModuleName, contextName);
                 (failures ??= []).Add(new ModuleActivationFailure(module.ModuleName, contextName, ex));
@@ -446,7 +476,10 @@ public class TsakCoordinator : ITsakCoordinator, IDisposable
                 foreach (var module in modules)
                 {
                     if (!failures.Exists(f => string.Equals(f.ModuleName, module.ModuleName, StringComparison.OrdinalIgnoreCase)))
+                    {
                         failures.Add(new ModuleActivationFailure(module.ModuleName, contextName, ex));
+                        _activationErrors[module.ModuleName] = ex.Message;
+                    }
                 }
             }
         }

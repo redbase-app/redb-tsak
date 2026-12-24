@@ -3,6 +3,32 @@
 What to check and change when moving to a new version. Each section lists the changes that need action;
 [CHANGELOG.md](CHANGELOG.md) has the full list of what changed.
 
+## 4.8.2
+
+### In a cluster, the start / stop state of contexts and routes is per node
+
+Up to 4.8.1 a stop of a context or of a route on one node of a cluster was recorded for the whole cluster: after their
+next restart no node started it. The record now belongs to the node the stop or the start was done on
+([Stopping a context or a route](README.md#stopping-a-context-or-a-route)). Without a cluster
+(`Tsak:Cluster:Enabled` off) nothing changes.
+
+The records written before the upgrade stay in force. A cluster-wide record acts on every node that has no record of
+its own for that context or route, a node added later included. A start or a stop on a node writes that node's
+record, and the node follows its own from then on. Nodes still on the old version during a rolling upgrade go on
+writing cluster-wide records, which the upgraded nodes read by the same rule.
+
+Example: `orders` was stopped before the upgrade. After it `orders` is stopped on `orders-1` and on `orders-2`, and on
+an `orders-3` added a month later. `POST /api/contexts/orders/start` sent to `orders-2` starts it there and keeps it
+started over restarts of `orders-2`; `orders-1` and `orders-3` stay stopped until it is started on each of them.
+
+Action: none where that is what you want. To have a node follow its own record, start or stop the context or the
+route on it once. To remove the old records:
+
+- the route records of a context: `POST /api/contexts/{name}/reset-route-states` on any node. It clears that node's
+  route records and the cluster-wide ones of the context, and restarts the context on that node;
+- the record of the context: it goes with the context, on `DELETE /api/contexts/{name}` or when its package is
+  removed from a node. The context comes back with the node's next start or with the package.
+
 ## 4.8.0
 
 ### An `Errored` route makes the node not ready

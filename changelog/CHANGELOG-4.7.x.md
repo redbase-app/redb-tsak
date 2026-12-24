@@ -3,6 +3,37 @@
 Releases of the 4.7 line, moved here unchanged from CHANGELOG.md, which keeps the latest released line only.
 Newer releases: [CHANGELOG.md](../CHANGELOG.md).
 
+## [4.7.10] — 2026-12-24
+
+### Security
+
+- **YamlDotNet 18.1.2.** Update the tool. With the update come the YamlDotNet 18.1.1 corrections to writing and reading YAML: a string equal to `null` or `~` and a string with a tab at either end are written in quotes, block scalars with CRLF line ends are read as the YAML specification says, and types that are only read-only dictionaries are written as a mapping. Packages: `redb.Tsak.CLI`.
+- **Dependencies patched for the December 2026 .NET advisories.** Microsoft.Bcl.Cryptography and System.Text.Json, which come in transitively in their 10.0 packages on every target framework, are pinned to 10.0.16 (GHSA-jhxf-6qff-p2jg), and on .NET 10 the SignalR client packages move to 10.0.16. Nothing to change in your code.
+
+### Added
+
+- **CONFIG_GUIDE explains how many connection pools a node opens.** Every `Redb:{name}` entry is built once per context, each with its own pool, and the node's own redb and its journal add one each; the guide says how to keep the sum of `Maximum Pool Size` below the database's `max_connections`.
+
+### Changed
+
+- **Tsak 4.7.10 and its images run on redb 4.7.10 and Route 4.7.10, with their fixes.** A database needs no conversion
+  step. Packages: `redb.Tsak.Core`, `redb.Tsak.Worker`.
+
+### Fixed
+
+- **The Linux archive starts with its own scripts.** `./scripts/start-stack.sh`, `start-worker.sh` and `start-web.sh` of `redb-tsak-<version>-linux-x64.tar.gz` ended with "Permission denied", and through `bash` with "invalid option name": the files had no execute permission and the scripts had Windows line endings. Both are right in the archive now.
+- **A worker no longer stops with 0xC0000409 when `Libs/shared` holds a library the worker ships itself.** Such a copy, for example `SQLitePCLRaw.provider.e_sqlite3` from a shared layer copied by hand, loaded a second native SQLite and ended the process on the SQLite provider. The worker now uses its own copy of such a library and logs it once; when the shared copy is newer, a warning says so. Packages: `redb.Tsak.Core`.
+- **A named redb instance that creates its schema when its context starts gives its database connection back afterwards.** Before, each such instance kept one connection open for as long as its context ran, which added up across contexts and nodes. Packages: `redb.Tsak.Core`.
+- **The Dockerfile of the `tsak-worker` template builds again.** It used the .NET 9 images while the project targets .NET 10, so `docker build` failed. In a project created from the template before, change both image tags in its `Dockerfile` to `10.0`.
+
+## [4.7.9] — 2026-12-09
+
+### Changed
+
+- **Tsak 4.7.9 and its images run on redb 4.7.9, with its fixes for a create after a restore and for SQLite Pro
+  pages, and its refusal to flip a property's collection kind over stored values.** Tsak's own code is unchanged. A
+  database needs no conversion step. Packages: `redb.Tsak.Core`, `redb.Tsak.Worker`.
+
 ## [4.7.8] — 2026-11-30
 
 ### Changed

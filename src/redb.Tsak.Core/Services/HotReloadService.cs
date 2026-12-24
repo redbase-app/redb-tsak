@@ -411,7 +411,10 @@ public sealed class HotReloadService : IDisposable
         // Phase 1 — direct changes on disk, through the same gates the per-file scan applied.
         foreach (var path in paths)
         {
-            foreach (var tpkg in Directory.GetFiles(path, "*.tpkg"))
+            // Full paths: the packages of the start are adopted under their full path, and a module folder is usually
+            // configured relative ("modules"). A relative key made the first scan take every package of the start for a
+            // new one: opened a second time, and the copy loaded at start was never released by a later replacement.
+            foreach (var tpkg in Directory.GetFiles(Path.GetFullPath(path), "*.tpkg"))
             {
                 try
                 {

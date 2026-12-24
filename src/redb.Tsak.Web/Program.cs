@@ -241,7 +241,8 @@ app.Lifetime.ApplicationStarted.Register(() =>
         "Tsak dashboard listening on {Urls}; proxying to Tsak management API at {Nodes}", urls, targets);
 });
 
-app.Run();
+// A host that fails (the cluster database is not reachable at the start, for one) ends with one line and exit code 1.
+return await redb.Tsak.Core.Services.HostRun.RunAsync("Tsak dashboard", () => app.RunAsync());
 
 // Exposed so integration tests can reference the entry-point assembly.
 public partial class Program { }

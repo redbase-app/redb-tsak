@@ -198,9 +198,15 @@ key→value map with sensitive keys masked and connection-string passwords strip
 | POST | `/api/contexts/{name}/start` | start |
 | POST | `/api/contexts/{name}/stop` | graceful stop |
 | POST | `/api/contexts/{name}/restart` | stop + start |
-| POST | `/api/contexts/{name}/reset-route-states` | clear persisted per-route start/stop state |
+| POST | `/api/contexts/{name}/reset-route-states` | clear the recorded start / stop state of the context's routes and restart it |
 | GET | `/api/contexts/{name}/endpoints` | endpoints exposed by the context, with health |
 | DELETE | `/api/contexts/{name}` | remove the context |
+
+`start`, `stop` and `restart` are remembered: a stopped context stays stopped over a restart of the node. In a cluster
+they act on the node that answers and are remembered for that node only, so a context stopped on one node goes on
+running on the others ([README](README.md#stopping-a-context-or-a-route)). `reset-route-states` clears the route
+records of the answering node and the cluster-wide ones a version before per-node state left for the context; `DELETE`
+clears every record of the context the same way.
 
 ### Routes — `/api/contexts/{name}/routes` (8)
 
@@ -262,7 +268,7 @@ Configure under `Tsak:Watchdog:Alerts`; verify with `test-alert`.
 |---|---|---|
 | GET | `/api/diagnostics/dump` | full dump — GC, threads, contexts, routes (cluster-wide) |
 | GET | `/api/diagnostics/{contextName}/{routeId}` | route-scoped diagnostics |
-| GET | `/api/lifecycle` | recent lifecycle events, filterable by context and limit |
+| GET | `/api/lifecycle` | the last lifecycle events of the answering node, newest first: kept in memory (up to 1000), gone after a restart. Filters `context`, `route`, `type`, `since`, `limit` (100 by default) |
 
 ### Audit — `/api/audit` (1, admin)
 
@@ -330,10 +336,10 @@ fields of `status` sum the contexts (`isStarted`: all started, `inStandbyMode`: 
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/cluster` | leader, epoch, membership, assignment state |
+| GET | `/api/cluster` | whether cluster mode is on, the id of the answering node, whether it is the leader, the epoch |
 | GET | `/api/cluster/nodes` | node list with heartbeats and `cordoned` flag |
 | GET | `/api/cluster/metrics` | the latest metrics record of every node of the group (CPU, memory, threads, contexts), read from the store: any node answers for all. A node writes its record every `Tsak:Metrics:ClusterReportIntervalSeconds` (60; `0` = off); `collectedAt` says how fresh it is |
-| POST | `/api/cluster/rebalance` | force a reassignment pass |
+| POST | `/api/cluster/rebalance` | leader only: recompute the module assignment records. Modules stay where they run |
 | DELETE | `/api/cluster/nodes/{nodeId}` | evict a dead node from the registry |
 | POST | `/api/cluster/nodes/{nodeId}/cordon` | cordon a node — keeps current work, takes no new work, drains locks to peers |
 | POST | `/api/cluster/nodes/{nodeId}/uncordon` | uncordon — resume taking work |

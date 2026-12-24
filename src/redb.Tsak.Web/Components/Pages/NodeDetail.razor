@@ -429,7 +429,13 @@ else
                     <RowContent>
                         <td class="mono text-sm">@context.ModuleName</td>
                         <td class="mono text-sm">@(context.Version ?? "—")</td>
-                        <td><TsakBadge Text="@context.Status" Variant="@GetModuleBadge(context.Status)" /></td>
+                        <td>
+                            <TsakBadge Text="@context.Status" Variant="@GetModuleBadge(context.Status)" />
+                            @if (context.Error is not null)
+                            {
+                                <div class="mono text-xs" style="color: var(--status-error); word-break: break-all; white-space: pre-wrap;">@context.Error</div>
+                            }
+                        </td>
                         <td class="text-sm">@(context.Dependencies.Length > 0 ? string.Join(", ", context.Dependencies) : "—")</td>
                         <td class="text-sm text-secondary">@(context.Description ?? "—")</td>
                     </RowContent>

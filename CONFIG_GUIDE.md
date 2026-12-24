@@ -185,6 +185,20 @@ public class OrdersRoute : RouteBuilder
 
 Modules `Api.Orders` and `Api.Catalog` share the `api` context. Any other module gets its own anonymous context.
 
+## Named redb instances and connection pools
+
+Every entry under `Redb:{name}` is a redb service of its own context, with its own connection pool. An entry that
+reaches several contexts, through `Tsak:Contexts:default`, a shared `context.json` or the same `Override` set in each
+context, is built once per context: five contexts with the same `identity-pg` entry hold five pools, even when the
+connection string is the same everywhere. The node's own redb (`Tsak:Redb:Provider`) adds one more pool, and the
+journal, the dead-letter queue and the Quartz store one more for their connection string. Each pool opens up to the
+`Maximum Pool Size` of its connection string (100 by default for PostgreSQL), and an idle connection stays open for
+the `Connection Idle Lifetime` (300 seconds by default).
+
+The limits add up: keep the sum of `Maximum Pool Size` over all pools of all processes on one database below its
+`max_connections`. Set `Maximum Pool Size` in each connection string, and declare an instance only in the contexts
+that use it.
+
 ## Graceful Shutdown on Module Removal
 
 When a module's DLL is removed from the `modules/` directory:
